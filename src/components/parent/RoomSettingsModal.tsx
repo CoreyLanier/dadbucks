@@ -1,0 +1,486 @@
+import { useState } from 'react';
+import { Copy, Download, Plus, Save, Trash2, Upload, X } from 'lucide-react';
+import {
+  ACCENT_PRESETS,
+  AVATAR_PRESETS,
+  KID_COLOR_PRESETS,
+  ROOM_ICON_PRESETS,
+  TIMEZONE_PRESETS
+} from '../../data/starterTemplates';
+import { validateUniquePasswords } from '../../engine/crypto';
+import type { RoomDataAdapter } from '../../services/dataAdapter';
+import type { BannerStyle, CloudSnapshot, RoomData } from '../../types/dadbucks';
+import { useToast } from '../../context/ToastContext';
+
+interface RoomSettingsModalProps {
+  roomId: string;
+  data: RoomData;
+  snapshots: CloudSnapshot[];
+  adapter: RoomDataAdapter;
+  onClose: () => void;
+}
+
+export function RoomSettingsModal({
+  roomId,
+  data,
+  snapshots,
+  adapter,
+  onClose
+}: RoomSettingsModalProps) {
+  const { showToast } = useToast();
+  const s = data.settings;
+  const [familyName, setFamilyName] = useState(s.familyName);
+  const [roomIcon, setRoomIcon] = useState(s.roomIcon);
+  const [accentColor, setAccentColor] = useState(s.accentColor);
+  const [timeZone, setTimeZone] = useState(s.timeZone);
+  const [bannerText, setBannerText] = useState(s.bannerText);
+  const [bannerIcon, setBannerIcon] = useState(s.bannerIcon || '✨');
+  const [bannerStyle, setBannerStyle] = useState<BannerStyle>(s.bannerStyle || 'emerald');
+  const [allowNegativeBalance, setAllowNegativeBalance] = useState(s.allowNegativeBalance);
+  const [leaderboardShowBalances, setLeaderboardShowBalances] = useState(s.leaderboardShowBalances);
+  const [enableKidTransfers, setEnableKidTransfers] = useState(s.enableKidTransfers);
+  const [enableIouRequests, setEnableIouRequests] = useState(s.enableIouRequests);
+  const [enableCloudSnapshots, setEnableCloudSnapshots] = useState(s.enableCloudSnapshots);
+
+  // Add new kid
+  const [newKidName, setNewKidName] = useState('');
+  const [newKidAvatar, setNewKidAvatar] = useState(AVATAR_PRESETS[2]);
+  const [newKidPassword, setNewKidPassword] = useState('');
+
+  // Password rotation
+  const [newAdultPw, setNewAdultPw] = useState('');
+  const [kidNewPws, setKidNewPws] = useState<Record<string, string>>({});
+
+  // Backup JSON
+  const [backupJson, setBackupJson] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const diag = adapter.getDiagnostics();
+
+  const handleSaveSettings = async () => {
+    setBusy(true);
+    try {
+      await adapter.updateSettings({
+        familyName: familyName.trim() || 'My Family',
+        roomIcon,
+        accentColor,
+        timeZone,
+        bannerText: bannerText.trim(),
+        bannerIcon,
+        bannerStyle,
+        allowNegativeBalance,
+        leaderboardShowBalances,
+        enableKidTransfers,
+        enableIouRequests,
+        enableCloudSnapshots
+      });
+      showToast('Room settings saved!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Save failed', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddKid = async () => {
+    if (!newKidName.trim() || newKidPassword.length < 4) {
+      showToast('Enter a name and a 4+ character unique password.', 'error');
+      return;
+    }
+    try {
+      await adapter.addKid({
+        name: newKidName,
+        avatar: newKidAvatar,
+        color: KID_COLOR_PRESETS[data.kidOrder.length % KID_COLOR_PRESETS.length],
+        password: newKidPassword
+      });
+      setNewKidName('');
+      setNewKidPassword('');
+      showToast('Child profile added!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add kid', 'error');
+    }
+  };
+
+  const handleRotatePasswords = async () => {
+    const check = validateUniquePasswords(
+      newAdultPw,
+      data.kidOrder.map((id) => ({
+        name: data.kids[id]?.name ?? 'Kid',
+        password: kidNewPws[id] ?? ''
+      })),
+      { allowBlankAdult: true, allowBlankKids: true }
+    );
+    if (!check.valid) {
+      showToast(check.error || 'Invalid passwords', 'error');
+      return;
+    }
+    try {
+      await adapter.rotatePasswords({
+        newAdultPassword: newAdultPw || undefined,
+        kidPasswords: kidNewPws
+      });
+      setNewAdultPw('');
+      setKidNewPws({});
+      showToast('Passwords updated!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update passwords', 'error');
+    }
+  };
+
+  const copyInvite = async () => {
+    const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Invite link copied!');
+    } catch {
+      showToast(url);
+    }
+  };
+
+  const handleExport = async () => {
+    const json = await adapter.exportRoomJson();
+    setBackupJson(json);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dadbucks-backup-${roomId.toLowerCase()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Backup exported!');
+  };
+
+  const handleImport = async () => {
+    if (!backupJson.trim()) {
+      showToast('Paste backup JSON first.', 'error');
+      return;
+    }
+    try {
+      await adapter.importRoomJson(backupJson);
+      showToast('Backup imported successfully!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Invalid JSON', 'error');
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3 className="modal-title">⚙️ Room Settings &amp; Backup</h3>
+          <button type="button" className="icon-btn" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          <div className="font-bold text-sm mb-2">Branding &amp; Theme</div>
+          <div className="form-row-2">
+            <div className="field">
+              <label>Family Name</label>
+              <input value={familyName} onChange={(e) => setFamilyName(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Time Zone</label>
+              <select value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
+                {!TIMEZONE_PRESETS.some((t) => t.value === timeZone) && (
+                  <option value={timeZone}>{timeZone}</option>
+                )}
+                {TIMEZONE_PRESETS.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="field">
+            <label>Room Icon</label>
+            <div className="picker-row">
+              {ROOM_ICON_PRESETS.map((ic) => (
+                <button
+                  key={ic}
+                  type="button"
+                  className={`emoji-chip ${roomIcon === ic ? 'active' : ''}`}
+                  onClick={() => setRoomIcon(ic)}
+                >
+                  {ic}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <label>Accent Color</label>
+            <div className="picker-row items-center">
+              {ACCENT_PRESETS.map((p) => (
+                <button
+                  key={p.hex}
+                  type="button"
+                  className={`color-swatch ${accentColor === p.hex ? 'active' : ''}`}
+                  style={{ background: p.hex }}
+                  title={p.name}
+                  onClick={() => setAccentColor(p.hex)}
+                />
+              ))}
+              <input
+                type="color"
+                value={accentColor}
+                onChange={(e) => setAccentColor(e.target.value)}
+                aria-label="Custom accent color"
+                style={{ width: 36, height: 32, padding: 0, border: 'none', background: 'none' }}
+              />
+            </div>
+          </div>
+
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-2">Live Announcement Banner</div>
+          <div className="field">
+            <input
+              type="text"
+              placeholder="Leave blank to hide announcement banner"
+              value={bannerText}
+              maxLength={120}
+              onChange={(e) => setBannerText(e.target.value)}
+            />
+          </div>
+          <div className="form-row-2">
+            <div className="field">
+              <label>Banner Icon</label>
+              <select value={bannerIcon} onChange={(e) => setBannerIcon(e.target.value)}>
+                <option value="✨">✨ Sparkle</option>
+                <option value="🎉">🎉 Celebration</option>
+                <option value="🔥">🔥 Streak</option>
+                <option value="⭐">⭐ Star</option>
+                <option value="📣">📣 Reminder</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Banner Color</label>
+              <select
+                value={bannerStyle}
+                onChange={(e) => setBannerStyle(e.target.value as BannerStyle)}
+              >
+                <option value="emerald">Emerald</option>
+                <option value="gold">Gold</option>
+                <option value="blue">Blue</option>
+                <option value="purple">Purple</option>
+              </select>
+            </div>
+          </div>
+
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-2">Family Rules &amp; Toggles</div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={allowNegativeBalance}
+              onChange={(e) => setAllowNegativeBalance(e.target.checked)}
+            />
+            <span>Allow negative balances for fines/spends</span>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={leaderboardShowBalances}
+              onChange={(e) => setLeaderboardShowBalances(e.target.checked)}
+            />
+            <span>Show sibling Dadbucks balances on Leaderboard (off = counts &amp; streaks only)</span>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={enableKidTransfers}
+              onChange={(e) => setEnableKidTransfers(e.target.checked)}
+            />
+            <span>Allow Kid-to-Kid transfers (always require Parent approval)</span>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={enableIouRequests}
+              onChange={(e) => setEnableIouRequests(e.target.checked)}
+            />
+            <span>Allow Parent IOU / borrow requests (require Parent approval)</span>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={enableCloudSnapshots}
+              onChange={(e) => setEnableCloudSnapshots(e.target.checked)}
+            />
+            <span>Enable automatic Cloud Snapshots</span>
+          </label>
+
+          <button
+            type="button"
+            className="btn btn-primary btn-block mt-2"
+            onClick={handleSaveSettings}
+            disabled={busy}
+          >
+            <Save size={15} /> Save Room Settings
+          </button>
+
+          <button type="button" className="btn btn-block mt-2" onClick={copyInvite}>
+            <Copy size={15} /> Copy Room Invite Link ({roomId})
+          </button>
+
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-2">Children &amp; Passwords</div>
+          {data.kidOrder.map((id) => {
+            const k = data.kids[id];
+            if (!k) return null;
+            return (
+              <div key={id} className="list-row">
+                <div className="row-main items-center">
+                  <div className="row-icon">{k.avatar}</div>
+                  <div style={{ flex: 1 }}>
+                    <div className="row-title">{k.name}</div>
+                    <input
+                      type="password"
+                      placeholder="New unique password (optional)"
+                      value={kidNewPws[id] ?? ''}
+                      onChange={(e) => setKidNewPws((p) => ({ ...p, [id]: e.target.value }))}
+                      style={{
+                        marginTop: 6,
+                        width: '100%',
+                        padding: '6px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border-strong)',
+                        background: 'var(--bg)',
+                        color: 'var(--text)'
+                      }}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Remove ${k.name}`}
+                  onClick={() => adapter.removeKid(id)}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            );
+          })}
+
+          <div className="field mt-2">
+            <label>Rotate Parent Password (leave blank to keep)</label>
+            <input
+              type="password"
+              placeholder="New Parent password"
+              value={newAdultPw}
+              onChange={(e) => setNewAdultPw(e.target.value)}
+            />
+          </div>
+          <button type="button" className="btn btn-sm mb-3" onClick={handleRotatePasswords}>
+            Update Passwords
+          </button>
+
+          <div className="card-subtle">
+            <div className="font-bold text-xs mb-2">Add Another Child</div>
+            <div className="form-row-2">
+              <div className="field" style={{ marginBottom: 6 }}>
+                <input
+                  type="text"
+                  placeholder="Name"
+                  value={newKidName}
+                  onChange={(e) => setNewKidName(e.target.value)}
+                />
+              </div>
+              <div className="field" style={{ marginBottom: 6 }}>
+                <input
+                  type="password"
+                  placeholder="Unique Password"
+                  value={newKidPassword}
+                  onChange={(e) => setNewKidPassword(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="picker-row">
+                {AVATAR_PRESETS.slice(0, 6).map((av) => (
+                  <button
+                    key={av}
+                    type="button"
+                    className={`emoji-chip ${newKidAvatar === av ? 'active' : ''}`}
+                    style={{ width: 32, height: 32, fontSize: '1rem' }}
+                    onClick={() => setNewKidAvatar(av)}
+                  >
+                    {av}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleAddKid}>
+                <Plus size={14} /> Add Kid
+              </button>
+            </div>
+          </div>
+
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-2">Cloud Snapshots &amp; JSON Backup</div>
+          <button
+            type="button"
+            className="btn btn-block mb-2"
+            onClick={async () => {
+              await adapter.saveCloudSnapshot(`Manual Backup (${new Date().toLocaleDateString()})`);
+              showToast('Snapshot saved!');
+            }}
+          >
+            📸 Save Snapshot Now
+          </button>
+          {snapshots.slice(0, 5).map((sn) => (
+            <div key={sn.id} className="list-row">
+              <div>
+                <div className="row-title text-sm">{sn.label}</div>
+                <div className="row-meta">
+                  {sn.summary} · {new Date(sn.createdAt).toLocaleString()}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={async () => {
+                  await adapter.restoreCloudSnapshot(sn.id);
+                  showToast('Snapshot restored!');
+                }}
+              >
+                Restore
+              </button>
+            </div>
+          ))}
+
+          <div className="field mt-3">
+            <label>JSON Export / Import</label>
+            <textarea
+              rows={3}
+              placeholder="Paste Dadbucks JSON backup here to restore..."
+              value={backupJson}
+              onChange={(e) => setBackupJson(e.target.value)}
+            />
+          </div>
+          <div className="form-row-2">
+            <button type="button" className="btn btn-sm" onClick={handleExport}>
+              <Download size={14} /> Export JSON
+            </button>
+            <button type="button" className="btn btn-sm" onClick={handleImport}>
+              <Upload size={14} /> Import JSON
+            </button>
+          </div>
+
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-2">Diagnostics</div>
+          <div className="card-subtle text-xs">
+            <div>Mode: <strong>{diag.mode}</strong></div>
+            <div>Online: <strong>{diag.online ? 'Yes' : 'No'}</strong></div>
+            <div>Auth: <strong>{diag.auth}</strong></div>
+            <div>App Check: <strong>{diag.appCheck}</strong></div>
+            <div>Queued offline writes: <strong>{diag.pendingQueueCount}</strong></div>
+            {diag.lastError && <div style={{ color: 'var(--danger)' }}>Error: {diag.lastError}</div>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

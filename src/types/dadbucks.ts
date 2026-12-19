@@ -1,0 +1,278 @@
+export type Role = 'parent' | 'kid';
+
+export interface PasswordRecord {
+  salt: string;
+  hash: string;
+  kdf: 'pbkdf2';
+}
+
+export interface RoomAuth {
+  adultSalt: string;
+  adultHash: string;
+  adultKdf: 'pbkdf2';
+  kids: Record<string, PasswordRecord>;
+}
+
+export type BannerStyle = 'emerald' | 'gold' | 'blue' | 'purple';
+
+export interface RoomSettings {
+  familyName: string;
+  roomIcon: string;
+  accentColor: string;
+  timeZone: string;
+  allowNegativeBalance: boolean;
+  leaderboardShowBalances: boolean;
+  enableKidTransfers: boolean;
+  enableIouRequests: boolean;
+  enableCloudSnapshots: boolean;
+  bannerText: string;
+  bannerIcon: string;
+  bannerStyle: BannerStyle;
+  fcmVapidKey?: string;
+}
+
+export type BadgeId =
+  | 'first_chore'
+  | 'chore_10'
+  | 'chore_50'
+  | 'streak_3'
+  | 'streak_7'
+  | 'streak_14'
+  | 'early_bird'
+  | 'bounty_hunter'
+  | 'saver_50'
+  | 'saver_100'
+  | 'generous_sibling';
+
+export interface CustomGoal {
+  title: string;
+  icon: string;
+  targetDb: number;
+}
+
+export interface KidProfile {
+  id: string;
+  name: string;
+  avatar: string;
+  color: string;
+  activeGoalId?: string;
+  customGoal?: CustomGoal;
+  streakCurrent: number;
+  streakBest: number;
+  lastChoreDate?: string; // YYYY-MM-DD in room time zone
+  badges: Record<string, number>; // BadgeId -> unlockedAt timestamp
+}
+
+export type ChoreAssignmentType = 'specific' | 'everyone' | 'bounty';
+export type ChoreScheduleType = 'once' | 'daily' | 'weekly' | 'custom_days';
+export type DeadlineMode = 'none' | 'soft' | 'hard';
+
+export interface Chore {
+  id: string;
+  title: string;
+  description?: string;
+  icon: string;
+  valueDb: number; // whole-number integer >= 1
+  assignmentType: ChoreAssignmentType;
+  assignedKidIds: string[];
+  scheduleType: ChoreScheduleType;
+  daysOfWeek?: number[]; // 0=Sun..6=Sat for custom_days
+  deadlineMode: DeadlineMode;
+  dueDate?: string; // YYYY-MM-DD for 'once'
+  dueTime?: string; // HH:mm in room time zone
+  onTimeBonusDb?: number;
+  latePenaltyDb?: number;
+  autoApprove: boolean;
+  archived: boolean;
+  createdAt: number;
+}
+
+export type ChoreClaimStatus = 'claimed' | 'pending_approval' | 'approved' | 'rejected';
+
+export interface ChoreClaim {
+  id: string;
+  choreId: string;
+  periodKey: string; // 'once' | 'YYYY-MM-DD' | 'YYYY-Www'
+  kidId: string;
+  status: ChoreClaimStatus;
+  kidNote?: string;
+  parentFeedback?: string;
+  claimedAt?: number;
+  submittedAt?: number;
+  resolvedAt?: number;
+  awardedDb?: number;
+  wasOnTime?: boolean;
+}
+
+export type RewardCategory =
+  | 'privileges'
+  | 'screen_time'
+  | 'outings'
+  | 'treats'
+  | 'other'
+  | 'cash_out';
+
+export interface RewardItem {
+  id: string;
+  title: string;
+  description?: string;
+  icon: string;
+  costDb: number; // whole-number integer >= 1
+  category: RewardCategory;
+  featured: boolean;
+  cooldownDays?: number;
+  maxStock?: number;
+  allowedKidIds?: string[];
+  active: boolean;
+  createdAt: number;
+}
+
+export type RedemptionStatus = 'pending' | 'approved' | 'fulfilled' | 'declined';
+
+export interface RedemptionRequest {
+  id: string;
+  rewardId: string;
+  rewardTitle: string;
+  rewardIcon: string;
+  category: RewardCategory;
+  kidId: string;
+  costDb: number;
+  kidNote?: string;
+  status: RedemptionStatus;
+  parentNote?: string;
+  createdAt: number;
+  resolvedAt?: number;
+  fulfilledAt?: number;
+}
+
+export type KidRequestType = 'transfer' | 'iou';
+
+export interface KidRequest {
+  id: string;
+  type: KidRequestType;
+  fromKidId: string;
+  toKidId?: string;
+  amountDb: number;
+  note: string;
+  status: 'pending' | 'approved' | 'declined';
+  parentNote?: string;
+  createdAt: number;
+  resolvedAt?: number;
+}
+
+export type LedgerEntryType =
+  | 'chore_earned'
+  | 'bonus'
+  | 'gift'
+  | 'fine'
+  | 'redemption'
+  | 'custom_spend'
+  | 'transfer_in'
+  | 'transfer_out'
+  | 'iou_advance'
+  | 'iou_repay';
+
+export interface LedgerEntry {
+  id: string;
+  kidId: string;
+  type: LedgerEntryType;
+  amountDb: number; // always positive integer
+  note: string;
+  relatedId?: string;
+  createdAt: number;
+  createdBy: 'parent' | 'auto';
+}
+
+export interface AlertEvent {
+  id: string;
+  type:
+    | 'chore_submitted'
+    | 'chore_approved'
+    | 'chore_rejected'
+    | 'bounty_claimed'
+    | 'bonus'
+    | 'fine'
+    | 'redemption_requested'
+    | 'redemption_approved'
+    | 'redemption_fulfilled'
+    | 'redemption_declined'
+    | 'request_created'
+    | 'request_approved'
+    | 'request_declined'
+    | 'badge_unlocked'
+    | 'banner';
+  targetRole: 'parent' | 'kid' | 'all';
+  kidId?: string;
+  title: string;
+  body: string;
+  celebrate?: boolean;
+  createdAt: number;
+  fromUid?: string;
+}
+
+export interface CloudSnapshot {
+  id: string;
+  createdAt: number;
+  label: string;
+  trigger: 'manual' | 'daily' | 'pre_import' | 'pre_restore';
+  summary: string;
+  data: RoomData;
+}
+
+export interface RoomData {
+  settings: RoomSettings;
+  kidOrder: string[];
+  kids: Record<string, KidProfile>;
+  chores: Record<string, Chore>;
+  choreClaims: Record<string, ChoreClaim>;
+  rewards: Record<string, RewardItem>;
+  redemptions: Record<string, RedemptionRequest>;
+  requests: Record<string, KidRequest>;
+  ledger: Record<string, LedgerEntry>;
+}
+
+export interface RoomDocument {
+  updatedAt: number;
+  auth: RoomAuth;
+  data: RoomData;
+  snapshots?: Record<string, CloudSnapshot>;
+  alerts?: Record<string, AlertEvent>;
+}
+
+export interface SessionState {
+  mode: 'firebase' | 'demo';
+  roomId: string;
+  role: Role;
+  kidId?: string;
+  authHash?: string;
+}
+
+export interface KidBalances {
+  ledgerDb: number;
+  heldDb: number;
+  availableDb: number;
+  lifetimeEarnedDb: number;
+  lifetimeSpentDb: number;
+  weeklyEarnedDb: number;
+  weeklySpentDb: number;
+  weeklyChoresCompleted: number;
+  totalChoresCompleted: number;
+}
+
+export interface RewardEligibility {
+  eligible: boolean;
+  reason?: string;
+  missingDb: number;
+  cooldownEndsAt?: number;
+  remainingStock?: number;
+}
+
+export interface DeadlineEvaluation {
+  hasDeadline: boolean;
+  dueAtMs: number | null;
+  status: 'none' | 'upcoming' | 'due_soon' | 'overdue' | 'expired';
+  countdownLabel: string;
+  effectiveValueDb: number;
+  bonusAppliedDb: number;
+  penaltyAppliedDb: number;
+}

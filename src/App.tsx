@@ -1,0 +1,328 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckSquare,
+  Gift,
+  History,
+  Home,
+  LayoutDashboard,
+  Trophy,
+  Wallet
+} from 'lucide-react';
+import { AppShell, type NavItem } from './components/layout/AppShell';
+import { AuthGate } from './components/layout/AuthGate';
+import { KidChoresView } from './components/kid/KidChoresView';
+import { KidHomeView } from './components/kid/KidHomeView';
+import { KidRewardsView } from './components/kid/KidRewardsView';
+import { ParentChoresView } from './components/parent/ParentChoresView';
+import { ParentDashboard } from './components/parent/ParentDashboard';
+import { ParentRewardsView } from './components/parent/ParentRewardsView';
+import { RoomSettingsModal } from './components/parent/RoomSettingsModal';
+import { ActivityLedgerView } from './components/shared/ActivityLedgerView';
+import { LeaderboardView } from './components/shared/LeaderboardView';
+import { NotificationsModal } from './components/shared/NotificationsModal';
+import { useToast } from './context/ToastContext';
+import { getChoresForKid } from './engine/chores';
+import type { CreateRoomInput, RoomDataAdapter, SyncStatus } from './services/dataAdapter';
+import { FirebaseRoomAdapter } from './services/firebaseAdapter';
+import { DEMO_ROOM_ID, LocalDemoAdapter } from './services/localDemoAdapter';
+import { loadSession, saveSession } from './services/offlineStore';
+import type {
+  AlertEvent,
+  CloudSnapshot,
+  RoomData,
+  SessionState
+} from './types/dadbucks';
+import { fireConfetti, showBrowserNotification } from './utils/celebrate';
+
+const THEME_KEY = 'dadbucks_theme_v1';
+
+export function App() {
+  const { showToast } = useToast();
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  const [session, setSession] = useState<SessionState | null>(() => loadSession());
+  const [roomData, setRoomData] = useState<RoomData | null>(null);
+  const [alerts, setAlerts] = useState<AlertEvent[]>([]);
+  const [snapshots, setSnapshots] = useState<CloudSnapshot[]>([]);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
+  const [syncMessage, setSyncMessage] = useState<string | undefined>();
+  const [activeTab, setActiveTab] = useState<string>('home');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notifsOpen, setNotifsOpen] = useState(false);
+  const [lastReadAlertsAt, setLastReadAlertsAt] = useState<number>(Date.now());
+  const seenAlertIds = useRef<Set<string>>(new Set());
+  const initializedAlerts = useRef(false);
+
+  const demoAdapter = useMemo(() => new LocalDemoAdapter(), []);
+  const firebaseAdapter = useMemo(() => new FirebaseRoomAdapter(), []);
+  const adapter: RoomDataAdapter = session?.mode === 'firebase' ? firebaseAdapter : demoAdapter;
+
+  // Apply color theme
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  // Apply room accent color dynamically
+  useEffect(() => {
+    const accent = roomData?.settings.accentColor;
+    if (!accent) return;
+    document.documentElement.style.setProperty('--accent', accent);
+    document.documentElement.style.setProperty('--accent-soft', `${accent}29`);
+  }, [roomData?.settings.accentColor]);
+
+  // Subscribe to active room
+  useEffect(() => {
+    if (!session) {
+      setRoomData(null);
+      return;
+    }
+    initializedAlerts.current = false;
+    seenAlertIds.current.clear();
+    const unsub = adapter.subscribeRoom(
+      session.roomId,
+      (data, nextAlerts, nextSnaps) => {
+        setRoomData(data);
+        setAlerts(nextAlerts);
+        setSnapshots(nextSnaps);
+
+        // Live alert watcher for newly arriving events
+        if (!initializedAlerts.current) {
+          for (const a of nextAlerts) seenAlertIds.current.add(a.id);
+          initializedAlerts.current = true;
+        } else {
+          for (const a of nextAlerts) {
+            if (seenAlertIds.current.has(a.id)) continue;
+            seenAlertIds.current.add(a.id);
+            const matchesParent = session.role === 'parent' && a.targetRole === 'parent';
+            const matchesKid =
+              session.role === 'kid' && a.targetRole === 'kid' && a.kidId === session.kidId;
+            if (matchesParent || matchesKid || a.targetRole === 'all') {
+              if (a.celebrate) fireConfetti();
+              showToast(a.title, a.celebrate ? 'gold' : 'default');
+              showBrowserNotification(a.title, a.body);
+            }
+          }
+        }
+      },
+      (status, msg) => {
+        setSyncStatus(status);
+        setSyncMessage(msg);
+      }
+    );
+    return unsub;
+  }, [session, adapter, showToast]);
+
+  const startDemo = () => {
+    const next: SessionState = { mode: 'demo', roomId: DEMO_ROOM_ID, role: 'parent' };
+    saveSession(next);
+    setSession(next);
+    setActiveTab('home');
+  };
+
+  const handleJoinRoom = async (roomId: string, password: string) => {
+    const next = await firebaseAdapter.joinRoom(roomId, password);
+    saveSession(next);
+    setSession(next);
+    setActiveTab('home');
+  };
+
+  const handleCreateRoom = async (input: CreateRoomInput) => {
+    const next = await firebaseAdapter.createRoom(input);
+    saveSession(next);
+    setSession(next);
+    setActiveTab('home');
+  };
+
+  const handleLock = async () => {
+    await adapter.lockRoom();
+    saveSession(null);
+    setSession(null);
+    setRoomData(null);
+    setSettingsOpen(false);
+    setNotifsOpen(false);
+  };
+
+  const handleDemoSwitchRole = (role: 'parent' | 'kid', kidId?: string) => {
+    const next: SessionState = {
+      mode: 'demo',
+      roomId: DEMO_ROOM_ID,
+      role,
+      kidId: role === 'kid' ? kidId : undefined
+    };
+    saveSession(next);
+    setSession(next);
+    setActiveTab('home');
+  };
+
+  const handleDemoReset = () => {
+    demoAdapter.resetDemo();
+    showToast('Demo family reset to defaults!');
+  };
+
+  if (!session) {
+    return (
+      <AuthGate
+        onStartDemo={startDemo}
+        onJoinRoom={handleJoinRoom}
+        onCreateRoom={handleCreateRoom}
+      />
+    );
+  }
+
+  if (!roomData) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card" style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: '2.2rem', marginBottom: 8 }}>💵</div>
+          <div className="font-bold">Loading Dadbucks room...</div>
+          <div className="text-sm text-muted mt-2">{syncMessage || 'Connecting'}</div>
+          <button type="button" className="btn mt-3" onClick={handleLock}>
+            Back to Sign In
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const unreadCount = alerts.filter((a) => {
+    if (a.createdAt <= lastReadAlertsAt) return false;
+    if (a.targetRole === 'all') return true;
+    if (session.role === 'parent') return a.targetRole === 'parent';
+    return a.targetRole === 'kid' && a.kidId === session.kidId;
+  }).length;
+
+  const pendingApprovalCount =
+    Object.values(roomData.choreClaims).filter((c) => c.status === 'pending_approval').length +
+    Object.values(roomData.redemptions).filter(
+      (r) => r.status === 'pending' || r.status === 'approved'
+    ).length +
+    Object.values(roomData.requests).filter((q) => q.status === 'pending').length;
+
+  const activeKidId = session.role === 'kid' ? session.kidId ?? roomData.kidOrder[0] : undefined;
+  const kidOpenChoresCount = activeKidId
+    ? getChoresForKid(roomData, activeKidId, Date.now(), roomData.settings.timeZone).myChores.length
+    : 0;
+
+  const navItems: NavItem[] =
+    session.role === 'parent'
+      ? [
+          {
+            id: 'home',
+            label: 'Dashboard',
+            icon: <LayoutDashboard size={18} />,
+            badge: pendingApprovalCount
+          },
+          { id: 'chores', label: 'Chores', icon: <CheckSquare size={18} /> },
+          { id: 'rewards', label: 'Rewards', icon: <Gift size={18} /> },
+          { id: 'ledger', label: 'Ledger', icon: <History size={18} /> },
+          { id: 'board', label: 'Board', icon: <Trophy size={18} /> }
+        ]
+      : [
+          { id: 'home', label: 'Wallet', icon: <Wallet size={18} /> },
+          {
+            id: 'chores',
+            label: 'Chores',
+            icon: <CheckSquare size={18} />,
+            badge: kidOpenChoresCount
+          },
+          { id: 'rewards', label: 'Store', icon: <Gift size={18} /> },
+          { id: 'ledger', label: 'History', icon: <History size={18} /> },
+          { id: 'board', label: 'Board', icon: <Home size={18} /> }
+        ];
+
+  return (
+    <AppShell
+      data={roomData}
+      session={session}
+      syncStatus={syncStatus}
+      syncMessage={syncMessage}
+      theme={theme}
+      onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+      unreadAlertCount={unreadCount}
+      onOpenNotifications={() => {
+        setNotifsOpen(true);
+        setLastReadAlertsAt(Date.now());
+      }}
+      onOpenSettings={session.role === 'parent' ? () => setSettingsOpen(true) : undefined}
+      onLock={handleLock}
+      navItems={navItems}
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      onDemoSwitchRole={session.mode === 'demo' ? handleDemoSwitchRole : undefined}
+      onDemoReset={session.mode === 'demo' ? handleDemoReset : undefined}
+    >
+      {session.role === 'parent' ? (
+        <>
+          {activeTab === 'home' && <ParentDashboard data={roomData} adapter={adapter} />}
+          {activeTab === 'chores' && <ParentChoresView data={roomData} adapter={adapter} />}
+          {activeTab === 'rewards' && <ParentRewardsView data={roomData} adapter={adapter} />}
+          {activeTab === 'ledger' && (
+            <ActivityLedgerView data={roomData} role="parent" adapter={adapter} />
+          )}
+          {activeTab === 'board' && <LeaderboardView data={roomData} role="parent" />}
+        </>
+      ) : activeKidId ? (
+        <>
+          {activeTab === 'home' && (
+            <KidHomeView
+              data={roomData}
+              kidId={activeKidId}
+              adapter={adapter}
+              onGoToRewards={() => setActiveTab('rewards')}
+            />
+          )}
+          {activeTab === 'chores' && (
+            <KidChoresView data={roomData} kidId={activeKidId} adapter={adapter} />
+          )}
+          {activeTab === 'rewards' && (
+            <KidRewardsView data={roomData} kidId={activeKidId} adapter={adapter} />
+          )}
+          {activeTab === 'ledger' && (
+            <ActivityLedgerView
+              data={roomData}
+              role="kid"
+              kidId={activeKidId}
+              adapter={adapter}
+            />
+          )}
+          {activeTab === 'board' && (
+            <LeaderboardView data={roomData} role="kid" currentKidId={activeKidId} />
+          )}
+        </>
+      ) : null}
+
+      {settingsOpen && session.role === 'parent' && (
+        <RoomSettingsModal
+          roomId={session.roomId}
+          data={roomData}
+          snapshots={snapshots}
+          adapter={adapter}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {notifsOpen && (
+        <NotificationsModal
+          alerts={alerts}
+          role={session.role}
+          kidId={activeKidId}
+          onClose={() => setNotifsOpen(false)}
+        />
+      )}
+    </AppShell>
+  );
+}
+
+export default App;

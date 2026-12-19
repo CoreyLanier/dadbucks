@@ -1,0 +1,41 @@
+import type { FirebaseOptions } from 'firebase/app';
+
+/**
+ * Firebase Web App configuration for Dadbucks (project: dadbucks-app).
+ */
+export const firebaseConfig: FirebaseOptions = {
+  apiKey: 'AIzaSyC8LviMzlhv_OncmIjqogDvpf-7_WNkMf4',
+  authDomain: 'dadbucks-app.firebaseapp.com',
+  databaseURL: 'https://dadbucks-app-default-rtdb.firebaseio.com',
+  projectId: 'dadbucks-app',
+  storageBucket: 'dadbucks-app.firebasestorage.app',
+  messagingSenderId: '505928203245',
+  appId: '1:505928203245:web:f4873a6296beb20403c5e4'
+};
+
+/**
+ * Optional: Google Cloud reCAPTCHA Enterprise site key registered under
+ * Firebase Console -> App Check -> Apps -> reCAPTCHA Enterprise.
+ * Leave blank ('') to skip App Check initialization during early setup.
+ */
+export const RECAPTCHA_SITE_KEY = '';
+
+/**
+ * Optional: Web Push certificate public key (VAPID key) from
+ * Firebase Console -> Project Settings -> Cloud Messaging -> Web configuration.
+ */
+export const DEFAULT_FCM_VAPID_KEY = '';
+
+export function isFirebaseConfigured(): boolean {
+  const apiKey = firebaseConfig.apiKey ?? '';
+  const dbUrl = firebaseConfig.databaseURL ?? '';
+  const projectId = firebaseConfig.projectId ?? '';
+  return (
+    apiKey.length > 10 &&
+    !apiKey.includes('REPLACE_WITH') &&
+    dbUrl.startsWith('https://') &&
+    !dbUrl.includes('REPLACE_WITH') &&
+    projectId.length > 0 &&
+    !projectId.includes('REPLACE_WITH')
+  );
+}
