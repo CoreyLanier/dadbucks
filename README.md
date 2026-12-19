@@ -2,8 +2,6 @@
 
 A mobile-first Progressive Web App (PWA) for managing family chores, deadlines, streaks, and curated reward redemptions — built with **Vite + React 19 + TypeScript + Firebase Realtime Database** and auto-deployed to **GitHub Pages**.
 
-Inspired by [vacation-allowance](https://github.com/CoreyLanier/vacation-allowance), upgraded with per-kid individual logins, chore scheduling & deadlines, an approval queue, and a curated Rewards Store designed to spotlight privileges and experiences over cash-out.
-
 ---
 
 ## ✨ Features
