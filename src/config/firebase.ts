@@ -18,7 +18,7 @@ export const firebaseConfig: FirebaseOptions = {
  * Firebase Console -> App Check -> Apps -> reCAPTCHA Enterprise.
  * Leave blank ('') to skip App Check initialization during early setup.
  */
-export const RECAPTCHA_SITE_KEY = '';
+export const RECAPTCHA_SITE_KEY = '6LfmH0wuAAAAAMycX6kdvMc4OMU4UXMV1kgUERN6';
 
 /**
  * Optional: Web Push certificate public key (VAPID key) from
