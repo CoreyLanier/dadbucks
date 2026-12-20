@@ -64,11 +64,17 @@ export function RewardEditorModal({ data, initial, onSave, onClose }: RewardEdit
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={initial ? 'Edit reward' : 'New reward'}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h3 className="modal-title">{initial ? 'Edit Reward' : 'New Reward'}</h3>
-          <button type="button" className="icon-btn" onClick={onClose}>
-            <X size={16} />
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <X size={20} />
           </button>
         </div>
         <div className="modal-body">

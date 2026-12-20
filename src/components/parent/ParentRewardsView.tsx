@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { Gift, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { REWARD_CATEGORIES, STARTER_REWARDS } from '../../data/starterTemplates';
 import { getRewardUsedCount } from '../../engine/balances';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
@@ -43,7 +43,12 @@ export function ParentRewardsView({ data, adapter }: ParentRewardsViewProps) {
     <div>
       <div className="section-header">
         <div>
-          <h2 className="section-title">🎁 Rewards Store Manager</h2>
+          <h2 className="section-title">
+            <span className="section-icon" aria-hidden="true">
+              <Gift size={16} />
+            </span>
+            Rewards Store Manager
+          </h2>
           <p className="section-sub">
             Star preferred experiences so Cash Out stays tucked at the bottom.
           </p>

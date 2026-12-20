@@ -107,11 +107,17 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={initial ? 'Edit chore' : 'New chore'}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h3 className="modal-title">{initial ? 'Edit Chore' : 'New Chore'}</h3>
-          <button type="button" className="icon-btn" onClick={onClose}>
-            <X size={16} />
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <X size={20} />
           </button>
         </div>
         <div className="modal-body">

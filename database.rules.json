@@ -6,22 +6,37 @@
       ".read": false,
       ".write": false,
       "$roomId": {
-        ".read": "auth != null && (data.child('adultUids').child(auth.uid).val() === data.child('auth').child('adultHash').val() || (data.child('kidUids').child(auth.uid).exists() && data.child('kidUids').child(auth.uid).child('hash').val() === data.child('auth').child('kids').child(data.child('kidUids').child(auth.uid).child('kidId').val()).child('hash').val()))",
-        ".write": "auth != null && ((!data.exists() && newData.child('adultUids').child(auth.uid).val() === newData.child('auth').child('adultHash').val()) || (data.exists() && data.child('adultUids').child(auth.uid).val() === data.child('auth').child('adultHash').val()))",
-        "auth": {
-          ".read": "auth != null"
+        ".read": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.child('ownerUid').val() === auth.uid || data.child('parentUids').child(auth.uid).val() === true)) || data.child('kidUids').child(auth.uid).child('kidId').isString())",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((!data.exists() && newData.child('ownerUid').val() === auth.uid && newData.child('parentUids').child(auth.uid).val() === true) || (data.exists() && (data.child('ownerUid').val() === auth.uid || data.child('parentUids').child(auth.uid).val() === true)))",
+        "ownerUid": {
+          ".validate": "newData.isString() && ((!data.exists() && newData.val() === auth.uid) || (data.exists() && newData.val() === data.val()))"
         },
-        "adultUids": {
+        "parentUids": {
           "$uid": {
-            ".write": "auth != null && auth.uid == $uid && (!newData.exists() || newData.val() === data.parent().parent().child('auth').child('adultHash').val())",
-            ".validate": "newData.isString() && newData.val().length == 64"
+            ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((!data.parent().parent().exists() && $uid === auth.uid) || data.parent().parent().child('ownerUid').val() === auth.uid)",
+            ".validate": "newData.isBoolean() && newData.val() === true"
           }
+        },
+        "auth": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)"
         },
         "kidUids": {
           "$uid": {
-            ".write": "auth != null && auth.uid == $uid && (!newData.exists() || (newData.hasChildren(['kidId', 'hash']) && newData.child('hash').val() === data.parent().parent().child('auth').child('kids').child(newData.child('kidId').val()).child('hash').val()))",
+            ".read": "auth != null && (auth.uid == $uid || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
+            ".write": "auth != null && ((auth.uid == $uid && !newData.exists()) || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
             "kidId": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40" },
-            "hash": { ".validate": "newData.isString() && newData.val().length == 64" },
+            "label": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 60)" },
+            "approvedAt": { ".validate": "!newData.exists() || newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "pendingDevices": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)",
+          "$uid": {
+            ".read": "auth != null && (auth.uid == $uid || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
+            ".write": "auth != null && ((auth.uid == $uid && (!data.exists() || !newData.exists())) || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
+            "label": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60" },
+            "createdAt": { ".validate": "newData.isNumber()" },
             "$other": { ".validate": false }
           }
         },
@@ -29,11 +44,11 @@
           "kids": {
             "$kidId": {
               "activeGoalId": {
-                ".write": "auth != null && (data.parent().parent().parent().parent().child('adultUids').child(auth.uid).val() === data.parent().parent().parent().parent().child('auth').child('adultHash').val() || (data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId && data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('hash').val() === data.parent().parent().parent().parent().child('auth').child('kids').child($kidId).child('hash').val()))",
+                ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",
                 ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64)"
               },
               "customGoal": {
-                ".write": "auth != null && (data.parent().parent().parent().parent().child('adultUids').child(auth.uid).val() === data.parent().parent().parent().parent().child('auth').child('adultHash').val() || (data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId && data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('hash').val() === data.parent().parent().parent().parent().child('auth').child('kids').child($kidId).child('hash').val()))",
+                ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",
                 "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
                 "icon": { ".validate": "newData.isString() && newData.val().length <= 12" },
                 "targetDb": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100000" },
@@ -43,28 +58,28 @@
           },
           "choreClaims": {
             "$claimId": {
-              ".write": "auth != null && (data.parent().parent().parent().child('adultUids').child(auth.uid).val() === data.parent().parent().parent().child('auth').child('adultHash').val() || (newData.exists() && newData.child('kidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && data.parent().parent().parent().child('kidUids').child(auth.uid).child('hash').val() === data.parent().parent().parent().child('auth').child('kids').child(newData.child('kidId').val()).child('hash').val() && (!data.exists() || data.child('kidId').val() === newData.child('kidId').val() || data.child('status').val() === 'rejected') && (newData.child('status').val() === 'claimed' || newData.child('status').val() === 'pending_approval' || (newData.child('status').val() === 'approved' && data.parent().parent().child('chores').child(newData.child('choreId').val()).child('autoApprove').val() === true))))"
+              ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || (newData.exists() && newData.child('kidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && (!data.exists() || data.child('kidId').val() === newData.child('kidId').val() || data.child('status').val() === 'rejected') && (newData.child('status').val() === 'claimed' || newData.child('status').val() === 'pending_approval' || (newData.child('status').val() === 'approved' && data.parent().parent().child('chores').child(newData.child('choreId').val()).child('autoApprove').val() === true))))"
             }
           },
           "ledger": {
             "$txId": {
-              ".write": "auth != null && (data.parent().parent().parent().child('adultUids').child(auth.uid).val() === data.parent().parent().parent().child('auth').child('adultHash').val() || (!data.exists() && newData.child('type').val() === 'chore_earned' && newData.child('createdBy').val() === 'auto' && newData.child('kidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('status').val() === 'approved' && data.parent().parent().child('chores').child(data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('choreId').val()).child('autoApprove').val() === true && newData.child('amountDb').val() >= 0 && newData.child('amountDb').val() <= (data.parent().parent().child('chores').child(data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('choreId').val()).child('valueDb').val() + (data.parent().parent().child('chores').child(data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('choreId').val()).child('onTimeBonusDb').exists() ? data.parent().parent().child('chores').child(data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('choreId').val()).child('onTimeBonusDb').val() : 0))))"
+              ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || (!data.exists() && newData.child('type').val() === 'chore_earned' && newData.child('createdBy').val() === 'auto' && newData.child('kidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('status').val() === 'approved' && data.parent().parent().child('chores').child(data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('choreId').val()).child('autoApprove').val() === true && newData.child('amountDb').val() >= 0 && newData.child('amountDb').val() <= (data.parent().parent().child('chores').child(data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('choreId').val()).child('valueDb').val() + (data.parent().parent().child('chores').child(data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('choreId').val()).child('onTimeBonusDb').exists() ? data.parent().parent().child('chores').child(data.parent().parent().child('choreClaims').child(newData.child('relatedId').val()).child('choreId').val()).child('onTimeBonusDb').val() : 0))))"
             }
           },
           "redemptions": {
             "$reqId": {
-              ".write": "auth != null && (data.parent().parent().parent().child('adultUids').child(auth.uid).val() === data.parent().parent().parent().child('auth').child('adultHash').val() || (!data.exists() && newData.child('status').val() === 'pending' && newData.child('kidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && data.parent().parent().parent().child('kidUids').child(auth.uid).child('hash').val() === data.parent().parent().parent().child('auth').child('kids').child(newData.child('kidId').val()).child('hash').val() && newData.child('costDb').val() === data.parent().parent().child('rewards').child(newData.child('rewardId').val()).child('costDb').val()))"
+              ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || (!data.exists() && newData.child('status').val() === 'pending' && newData.child('kidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && newData.child('costDb').val() === data.parent().parent().child('rewards').child(newData.child('rewardId').val()).child('costDb').val()))"
             }
           },
           "requests": {
             "$reqId": {
-              ".write": "auth != null && (data.parent().parent().parent().child('adultUids').child(auth.uid).val() === data.parent().parent().parent().child('auth').child('adultHash').val() || (!data.exists() && newData.child('status').val() === 'pending' && newData.child('fromKidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && data.parent().parent().parent().child('kidUids').child(auth.uid).child('hash').val() === data.parent().parent().parent().child('auth').child('kids').child(newData.child('fromKidId').val()).child('hash').val() && newData.child('amountDb').isNumber() && newData.child('amountDb').val() >= 1 && newData.child('amountDb').val() <= 10000))"
+              ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || (!data.exists() && newData.child('status').val() === 'pending' && newData.child('fromKidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && newData.child('amountDb').isNumber() && newData.child('amountDb').val() >= 1 && newData.child('amountDb').val() <= 10000))"
             }
           }
         },
         "alerts": {
           "$alertId": {
-            ".write": "auth != null && (data.parent().parent().child('adultUids').child(auth.uid).val() === data.parent().parent().child('auth').child('adultHash').val() || (data.parent().parent().child('kidUids').child(auth.uid).exists() && !data.exists()))"
+            ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)) || (data.parent().parent().child('kidUids').child(auth.uid).child('kidId').isString() && !data.exists()))"
           }
         },
         "fcmTokens": {

@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Eye, EyeOff, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CheckCircle2, LogOut, Plus, ShieldCheck, Smartphone, Sparkles, Ticket, Trash2 } from 'lucide-react';
 import { isFirebaseConfigured } from '../../config/firebase';
 import {
   ACCENT_PRESETS,
@@ -11,11 +11,29 @@ import {
 } from '../../data/starterTemplates';
 import { sanitizeRoomId } from '../../engine/normalize';
 import type { CreateRoomInput } from '../../services/dataAdapter';
+import type { SessionState } from '../../types/dadbucks';
+
+interface ParentUser {
+  uid: string;
+  email: string | null;
+}
 
 interface AuthGateProps {
   onStartDemo: () => void;
-  onJoinRoom: (roomId: string, password: string) => Promise<void>;
+  onOpenRoomAsParent: (roomId: string) => Promise<void>;
   onCreateRoom: (input: CreateRoomInput) => Promise<void>;
+  onRequestKidDevice: (
+    roomId: string,
+    label: string,
+    onApproved: (session: SessionState) => void,
+    onError: (msg: string) => void
+  ) => Promise<() => void>;
+  onKidApproved: (session: SessionState) => void;
+  onWatchParentAuth: (cb: (user: ParentUser | null) => void) => () => void;
+  onSignInGoogle: () => Promise<ParentUser>;
+  onSignInEmail: (email: string, password: string) => Promise<ParentUser>;
+  onCreateEmailAccount: (email: string, password: string) => Promise<ParentUser>;
+  onSignOutParent: () => Promise<void>;
 }
 
 interface DraftKid {
@@ -26,24 +44,38 @@ interface DraftKid {
   password: string;
 }
 
-export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProps) {
+export function AuthGate({
+  onStartDemo,
+  onOpenRoomAsParent,
+  onCreateRoom,
+  onRequestKidDevice,
+  onKidApproved,
+  onWatchParentAuth,
+  onSignInGoogle,
+  onSignInEmail,
+  onCreateEmailAccount,
+  onSignOutParent
+}: AuthGateProps) {
   const initialRoomParam =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('room') ?? ''
       : '';
   const fbReady = isFirebaseConfigured();
 
-  const [tab, setTab] = useState<'join' | 'create'>('join');
+  const [parentUser, setParentUser] = useState<ParentUser | null>(null);
+  const [tab, setTab] = useState<'join' | 'create' | 'kid'>('join');
   const [roomId, setRoomId] = useState(initialRoomParam.toUpperCase());
-  const [joinPassword, setJoinPassword] = useState('');
-  const [showJoinPw, setShowJoinPw] = useState(false);
+  const [email, setEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [emailMode, setEmailMode] = useState<'signin' | 'signup'>('signin');
+  const [deviceLabel, setDeviceLabel] = useState('');
+  const [waitingApproval, setWaitingApproval] = useState(false);
+  const unsubPairingRef = useRef<(() => void) | null>(null);
 
   const [familyName, setFamilyName] = useState('My Family');
   const [roomIcon, setRoomIcon] = useState('💵');
   const [accentColor, setAccentColor] = useState('#10b981');
   const [timeZone, setTimeZone] = useState(getBrowserTimeZone());
-  const [adultPassword, setAdultPassword] = useState('');
-  const [showAdultPw, setShowAdultPw] = useState(false);
   const [includeStarterPack, setIncludeStarterPack] = useState(true);
   const [kids, setKids] = useState<DraftKid[]>([
     { key: 'k1', name: '', avatar: AVATAR_PRESETS[0], color: KID_COLOR_PRESETS[0], password: '' }
@@ -51,6 +83,16 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return onWatchParentAuth((u) => setParentUser(u));
+  }, [onWatchParentAuth]);
+
+  useEffect(() => {
+    return () => {
+      if (unsubPairingRef.current) unsubPairingRef.current();
+    };
+  }, []);
 
   const addKidRow = () => {
     if (kids.length >= 6) return;
@@ -76,13 +118,66 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
     setKids((prev) => prev.filter((k) => k.key !== key));
   };
 
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const user = await onSignInGoogle();
+      setParentUser(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEmailAuth = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const user =
+        emailMode === 'signin'
+          ? await onSignInEmail(email, authPassword)
+          : await onCreateEmailAccount(email, authPassword);
+      setParentUser(user);
+      setAuthPassword('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setError(null);
+    await onSignOutParent();
+    setParentUser(null);
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setBusy(true);
     try {
       if (tab === 'join') {
-        await onJoinRoom(sanitizeRoomId(roomId), joinPassword);
+        await onOpenRoomAsParent(sanitizeRoomId(roomId));
+      } else if (tab === 'kid') {
+        if (unsubPairingRef.current) unsubPairingRef.current();
+        const unsub = await onRequestKidDevice(
+          sanitizeRoomId(roomId),
+          deviceLabel.trim() || 'Kid device',
+          (session) => {
+            setWaitingApproval(false);
+            onKidApproved(session);
+          },
+          (msg) => {
+            setWaitingApproval(false);
+            setError(msg);
+          }
+        );
+        unsubPairingRef.current = unsub;
+        setWaitingApproval(true);
       } else {
         if (kids.some((k) => !k.name.trim())) {
           throw new Error('Please enter a name for each child.');
@@ -93,12 +188,12 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
           roomIcon,
           accentColor,
           timeZone,
-          adultPassword,
-          kids: kids.map(({ name, avatar, color, password }) => ({
+          adultPassword: '',
+          kids: kids.map(({ name, avatar, color }) => ({
             name,
             avatar,
             color,
-            password
+            password: ''
           })),
           includeStarterPack
         });
@@ -112,21 +207,67 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
 
   return (
     <div className="auth-page">
-      <div className="auth-card">
-        <div className="auth-brand">
-          <div className="auth-brand-icon">💵</div>
-          <h1 className="auth-title">Dadbucks</h1>
-          <p className="auth-sub">Chores, deadlines, streaks &amp; curated family rewards</p>
-        </div>
+      <div className="auth-shell">
+        <section className="auth-showcase" aria-label="About Dadbucks">
+          <div className="banknote-card banknote-mini" aria-hidden="true">
+            <div className="banknote-top">
+              <span className="banknote-seal">
+                <ShieldCheck size={13} /> Dadbucks Mint
+              </span>
+              <span className="banknote-serial">EST. FAMILY</span>
+            </div>
+            <div className="banknote-balance-wrap">
+              <span className="banknote-label">Sample Vault Balance</span>
+              <div className="hero-amount">25 DB</div>
+            </div>
+            <div className="banknote-pills">
+              <span className="banknote-pill gold">+6 DB this week</span>
+              <span className="banknote-pill">5-day streak</span>
+            </div>
+          </div>
+          <h1 className="auth-headline">Family allowance, minus the spreadsheets.</h1>
+          <p className="auth-lead">
+            Track chores, deadlines, streaks, and curated family rewards in one crisp place for parents and kids.
+          </p>
+          <div className="auth-perks">
+            <div className="auth-perk">
+              <span className="auth-perk-icon">
+                <CheckCircle2 size={16} />
+              </span>
+              One-tap parent approval inbox &amp; live ledger
+            </div>
+            <div className="auth-perk">
+              <span className="auth-perk-icon">
+                <Ticket size={16} />
+              </span>
+              Curated reward tickets &amp; savings goals
+            </div>
+            <div className="auth-perk">
+              <span className="auth-perk-icon">
+                <ShieldCheck size={16} />
+              </span>
+              Separate PIN/password views for each child
+            </div>
+          </div>
+        </section>
 
-        <button
-          type="button"
-          className="btn btn-gold btn-block mb-3"
-          onClick={onStartDemo}
-        >
-          <Sparkles size={18} />
-          Try Interactive Demo (Parent + Kids)
-        </button>
+        <div className="auth-card">
+          <div className="auth-brand">
+            <div className="auth-brand-icon" aria-hidden="true">💵</div>
+            <div>
+              <h2 className="auth-title">Dadbucks</h2>
+              <p className="auth-sub">Sign in or launch a family room</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-gold btn-block mb-3"
+            onClick={onStartDemo}
+          >
+            <Sparkles size={17} aria-hidden="true" />
+            Try Interactive Demo (Parent + Kids)
+          </button>
 
         {!fbReady && (
           <div className="hint-box">
@@ -144,10 +285,11 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
             className={`seg-tab ${tab === 'join' ? 'active' : ''}`}
             onClick={() => {
               setTab('join');
+              setWaitingApproval(false);
               setError(null);
             }}
           >
-            Join Family Room
+            Parent Open
           </button>
           <button
             type="button"
@@ -156,14 +298,99 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
             className={`seg-tab ${tab === 'create' ? 'active' : ''}`}
             onClick={() => {
               setTab('create');
+              setWaitingApproval(false);
               setError(null);
             }}
           >
-            Create New Room
+            Create Room
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'kid'}
+            className={`seg-tab ${tab === 'kid' ? 'active' : ''}`}
+            onClick={() => {
+              setTab('kid');
+              setError(null);
+            }}
+          >
+            Kid Device
           </button>
         </div>
 
+        {tab !== 'kid' && !parentUser ? (
+          <div>
+            <p className="text-sm text-muted mb-2">
+              Parents sign in with Google or Email so room ownership is verified by Firebase Auth.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary btn-block mb-3"
+              onClick={handleGoogleSignIn}
+              disabled={busy}
+            >
+              Continue with Google
+            </button>
+            <hr className="divider" />
+            <form onSubmit={handleEmailAuth}>
+              <div className="field">
+                <label htmlFor="parentEmail">Email</label>
+                <input
+                  id="parentEmail"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="parentAuthPw">Password</label>
+                <input
+                  id="parentAuthPw"
+                  type="password"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="Min 6 characters"
+                  minLength={6}
+                  required
+                />
+              </div>
+              {error && <div className="err-box">{error}</div>}
+              <button type="submit" className="btn btn-block" disabled={busy}>
+                {busy
+                  ? 'Please wait...'
+                  : emailMode === 'signin'
+                    ? 'Sign In with Email'
+                    : 'Create Parent Account'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-block mt-2"
+                onClick={() => {
+                  setEmailMode((m) => (m === 'signin' ? 'signup' : 'signin'));
+                  setError(null);
+                }}
+              >
+                {emailMode === 'signin'
+                  ? 'Need an account? Create one'
+                  : 'Already have an account? Sign in'}
+              </button>
+            </form>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit}>
+          {tab !== 'kid' && parentUser && (
+            <div className="hint-box flex items-center justify-between gap-2 mb-3">
+              <span className="text-xs">
+                Signed in as <strong>{parentUser.email || 'Parent account'}</strong>
+              </span>
+              <button type="button" className="btn btn-sm" onClick={handleSignOut}>
+                <LogOut size={13} /> Sign out
+              </button>
+            </div>
+          )}
+
           <div className="field">
             <label htmlFor="authRoomId">Room ID</label>
             <input
@@ -178,64 +405,46 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
           </div>
 
           {tab === 'join' ? (
+            <div className="text-xs text-muted mb-3">
+              Opens your family room using your verified parent account.
+            </div>
+          ) : tab === 'kid' ? (
             <div className="field">
-              <label htmlFor="joinPassword">Your Password (Parent or Kid)</label>
-              <div className="pass-wrap">
-                <input
-                  id="joinPassword"
-                  type={showJoinPw ? 'text' : 'password'}
-                  placeholder="Enter your unique password"
-                  value={joinPassword}
-                  onChange={(e) => setJoinPassword(e.target.value)}
-                  required
-                />
-                <button
-                  type="button"
-                  className="pass-toggle"
-                  onClick={() => setShowJoinPw((v) => !v)}
-                  aria-label="Toggle password visibility"
-                >
-                  {showJoinPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-              <div className="text-xs text-muted mt-2">
-                Each kid has their own password and logs directly into only their profile.
-              </div>
+              <label htmlFor="kidDeviceLabel">Device Name</label>
+              <input
+                id="kidDeviceLabel"
+                type="text"
+                placeholder="e.g. Maya's iPad"
+                value={deviceLabel}
+                onChange={(e) => setDeviceLabel(e.target.value)}
+                required
+              />
+              {waitingApproval ? (
+                <div className="hint-box mt-2">
+                  <Smartphone size={14} style={{ verticalAlign: 'text-bottom' }} />{' '}
+                  <strong>Waiting for parent approval...</strong> Ask a parent to open{' '}
+                  <strong>Room Settings → Kid Devices</strong> and tap Approve for{' '}
+                  <strong>{deviceLabel || 'this device'}</strong>.
+                </div>
+              ) : (
+                <div className="text-xs text-muted mt-2">
+                  For security, kids never enter a room password. A parent approves this device once
+                  from Room Settings.
+                </div>
+              )}
             </div>
           ) : (
             <>
-              <div className="form-row-2">
-                <div className="field">
-                  <label htmlFor="createFamilyName">Family Name</label>
-                  <input
-                    id="createFamilyName"
-                    type="text"
-                    value={familyName}
-                    onChange={(e) => setFamilyName(e.target.value)}
-                    placeholder="e.g. Lanier Family"
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="createAdultPw">Parent Password</label>
-                  <div className="pass-wrap">
-                    <input
-                      id="createAdultPw"
-                      type={showAdultPw ? 'text' : 'password'}
-                      value={adultPassword}
-                      onChange={(e) => setAdultPassword(e.target.value)}
-                      placeholder="Min 4 chars"
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="pass-toggle"
-                      onClick={() => setShowAdultPw((v) => !v)}
-                    >
-                      {showAdultPw ? <EyeOff size={15} /> : <Eye size={15} />}
-                    </button>
-                  </div>
-                </div>
+              <div className="field">
+                <label htmlFor="createFamilyName">Family Name</label>
+                <input
+                  id="createFamilyName"
+                  type="text"
+                  value={familyName}
+                  onChange={(e) => setFamilyName(e.target.value)}
+                  placeholder="e.g. Lanier Family"
+                  required
+                />
               </div>
 
               <div className="field">
@@ -291,7 +500,7 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
 
               <hr className="divider" />
               <div className="flex items-center justify-between mb-2">
-                <strong className="text-sm">Children &amp; Individual Passwords</strong>
+                <strong className="text-sm">Children</strong>
                 {kids.length < 6 && (
                   <button type="button" className="btn btn-sm" onClick={addKidRow}>
                     <Plus size={14} /> Add Kid
@@ -301,27 +510,15 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
 
               {kids.map((kid, idx) => (
                 <div key={kid.key} className="card-subtle mb-2">
-                  <div className="form-row-2">
-                    <div className="field" style={{ marginBottom: 6 }}>
-                      <label>Kid {idx + 1} Name</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Maya"
-                        value={kid.name}
-                        onChange={(e) => updateKid(kid.key, { name: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="field" style={{ marginBottom: 6 }}>
-                      <label>Unique Password</label>
-                      <input
-                        type="password"
-                        placeholder="Min 4 chars"
-                        value={kid.password}
-                        onChange={(e) => updateKid(kid.key, { password: e.target.value })}
-                        required
-                      />
-                    </div>
+                  <div className="field" style={{ marginBottom: 6 }}>
+                    <label>Kid {idx + 1} Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Maya"
+                      value={kid.name}
+                      onChange={(e) => updateKid(kid.key, { name: e.target.value })}
+                      required
+                    />
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="picker-row">
@@ -371,10 +568,16 @@ export function AuthGate({ onStartDemo, onJoinRoom, onCreateRoom }: AuthGateProp
             {busy
               ? 'Please wait...'
               : tab === 'join'
-                ? 'Unlock Room'
-                : 'Create Family Room'}
+                ? 'Open Family Room'
+                : tab === 'kid'
+                  ? waitingApproval
+                    ? 'Resend Request'
+                    : 'Request Device Approval'
+                  : 'Create Family Room'}
           </button>
         </form>
+        )}
+        </div>
       </div>
     </div>
   );

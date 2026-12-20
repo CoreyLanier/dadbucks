@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Copy, Download, Plus, Save, Trash2, Upload, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Copy, Download, Plus, Save, Settings, Smartphone, Trash2, Upload, X } from 'lucide-react';
 import {
   ACCENT_PRESETS,
   AVATAR_PRESETS,
@@ -9,7 +9,13 @@ import {
 } from '../../data/starterTemplates';
 import { validateUniquePasswords } from '../../engine/crypto';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
-import type { BannerStyle, CloudSnapshot, RoomData } from '../../types/dadbucks';
+import type {
+  ApprovedKidDevice,
+  BannerStyle,
+  CloudSnapshot,
+  PendingDevice,
+  RoomData
+} from '../../types/dadbucks';
 import { useToast } from '../../context/ToastContext';
 
 interface RoomSettingsModalProps {
@@ -54,6 +60,19 @@ export function RoomSettingsModal({
   // Backup JSON
   const [backupJson, setBackupJson] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Kid device pairing (Firebase Auth)
+  const [pendingDevices, setPendingDevices] = useState<PendingDevice[]>([]);
+  const [approvedDevices, setApprovedDevices] = useState<ApprovedKidDevice[]>([]);
+  const [selectedKidForDevice, setSelectedKidForDevice] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!adapter.subscribeDevices) return;
+    return adapter.subscribeDevices((pending, approved) => {
+      setPendingDevices(pending);
+      setApprovedDevices(approved);
+    });
+  }, [adapter]);
 
   const diag = adapter.getDiagnostics();
 
@@ -166,11 +185,19 @@ export function RoomSettingsModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Room settings and backup"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
-          <h3 className="modal-title">⚙️ Room Settings &amp; Backup</h3>
-          <button type="button" className="icon-btn" onClick={onClose}>
-            <X size={16} />
+          <h3 className="modal-title flex items-center gap-2">
+            <Settings size={18} aria-hidden="true" /> Room Settings &amp; Backup
+          </h3>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <X size={20} />
           </button>
         </div>
 
@@ -468,6 +495,116 @@ export function RoomSettingsModal({
               <Upload size={14} /> Import JSON
             </button>
           </div>
+
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-2">
+            <Smartphone size={14} style={{ verticalAlign: 'text-bottom' }} /> Kid Devices
+          </div>
+          {diag.mode === 'demo' ? (
+            <div className="card-subtle text-xs text-muted">
+              Device pairing is available in live Firebase rooms.
+            </div>
+          ) : (
+            <div className="card-subtle">
+              {pendingDevices.length === 0 && approvedDevices.length === 0 ? (
+                <div className="text-xs text-muted">
+                  No kid devices paired yet. On a kid&apos;s device, open the{' '}
+                  <strong>Kid Device</strong> tab, enter Room ID <strong>{roomId}</strong>, and tap
+                  Request Device Approval.
+                </div>
+              ) : (
+                <>
+                  {pendingDevices.length > 0 && (
+                    <div className="mb-2">
+                      <div className="text-xs font-bold mb-1">Pending requests</div>
+                      {pendingDevices.map((dev) => {
+                        const kidChoice = selectedKidForDevice[dev.uid] || data.kidOrder[0] || '';
+                        return (
+                          <div key={dev.uid} className="list-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                            <div>
+                              <div className="row-title text-sm">{dev.label}</div>
+                              <div className="row-meta">
+                                Requested {new Date(dev.createdAt).toLocaleString()}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <select
+                                value={kidChoice}
+                                onChange={(e) =>
+                                  setSelectedKidForDevice((prev) => ({
+                                    ...prev,
+                                    [dev.uid]: e.target.value
+                                  }))
+                                }
+                              >
+                                {data.kidOrder.map((kidId) => (
+                                  <option key={kidId} value={kidId}>
+                                    {data.kids[kidId]?.name ?? kidId}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={async () => {
+                                  if (!kidChoice || !adapter.approvePendingDevice) return;
+                                  await adapter.approvePendingDevice(dev.uid, kidChoice, dev.label);
+                                  showToast(`Approved ${dev.label}!`);
+                                }}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={async () => {
+                                  if (!adapter.rejectPendingDevice) return;
+                                  await adapter.rejectPendingDevice(dev.uid);
+                                  showToast(`Dismissed ${dev.label}`);
+                                }}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {approvedDevices.length > 0 && (
+                    <div>
+                      <div className="text-xs font-bold mb-1">Approved devices</div>
+                      {approvedDevices.map((dev) => (
+                        <div key={dev.uid} className="list-row">
+                          <div>
+                            <div className="row-title text-sm">
+                              {dev.label || 'Kid device'} → {data.kids[dev.kidId]?.name ?? dev.kidId}
+                            </div>
+                            {dev.approvedAt && (
+                              <div className="row-meta">
+                                Approved {new Date(dev.approvedAt).toLocaleDateString()}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={async () => {
+                              if (!adapter.revokeKidDevice) return;
+                              await adapter.revokeKidDevice(dev.uid);
+                              showToast('Device revoked');
+                            }}
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
           <hr className="divider" />
           <div className="font-bold text-sm mb-2">Diagnostics</div>

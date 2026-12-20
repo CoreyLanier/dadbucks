@@ -104,166 +104,202 @@ export function AppShell({
   };
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-brand">
+    <div className="app-scaffold" data-role={session.role}>
+      <nav className="app-nav" aria-label="Main navigation">
+        <div className="nav-brand">
           <div className="topbar-logo">{activeKid ? activeKid.avatar : settings.roomIcon}</div>
           <div style={{ minWidth: 0 }}>
-            <div className="topbar-title">
-              {activeKid ? `${activeKid.name}’s Dadbucks` : settings.familyName}
-            </div>
-            <div className="topbar-status">
-              <span className={`status-dot ${syncStatus}`} />
-              <span>{statusLabel}</span>
+            <div className="nav-brand-title">Dadbucks</div>
+            <div className="nav-brand-sub">
+              {activeKid ? activeKid.name : settings.familyName}
             </div>
           </div>
         </div>
-        <div className="topbar-actions">
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onToggleTheme}
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            aria-label="Toggle color theme"
-          >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onOpenNotifications}
-            title="Notifications"
-            aria-label="Open notifications"
-          >
-            <Bell size={16} />
-            {unreadAlertCount > 0 && <span className="badge-dot">{unreadAlertCount}</span>}
-          </button>
-          {session.role === 'parent' && onOpenSettings && (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onOpenSettings}
-              title="Room Settings"
-              aria-label="Open room settings"
-            >
-              <Settings size={16} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onLock}
-            title="Lock / Sign Out"
-            aria-label="Lock room"
-          >
-            <Lock size={16} />
-          </button>
-        </div>
-      </header>
-
-      {session.mode === 'demo' && onDemoSwitchRole && (
-        <div className="demo-bar">
-          <span className="demo-bar-label">🧪 Demo Switcher</span>
-          <div className="demo-bar-chips">
-            <button
-              type="button"
-              className={`demo-chip ${session.role === 'parent' ? 'active' : ''}`}
-              onClick={() => onDemoSwitchRole('parent')}
-            >
-              👑 Parent
-            </button>
-            {data.kidOrder.map((kidId) => {
-              const k = data.kids[kidId];
-              if (!k) return null;
-              const isSelected = session.role === 'kid' && session.kidId === kidId;
-              return (
-                <button
-                  key={kidId}
-                  type="button"
-                  className={`demo-chip ${isSelected ? 'active' : ''}`}
-                  onClick={() => onDemoSwitchRole('kid', kidId)}
-                >
-                  {k.avatar} {k.name}
-                </button>
-              );
-            })}
-            {onDemoReset && (
+        <div className="nav-items">
+          {navItems.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
               <button
+                key={item.id}
                 type="button"
-                className="demo-chip"
-                onClick={onDemoReset}
-                title="Reset demo data"
+                className={`nav-item ${isActive ? 'active' : ''}`}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => onTabChange(item.id)}
               >
-                <RotateCcw size={12} style={{ verticalAlign: 'middle' }} /> Reset
+                <span className="nav-indicator">
+                  {item.icon}
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="nav-badge" aria-label={`${item.badge} pending`}>
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </span>
+                <span className="nav-label">{item.label}</span>
               </button>
-            )}
-          </div>
+            );
+          })}
         </div>
-      )}
-
-      {!online && (
-        <div className="banner banner-danger">
-          <span className="flex items-center gap-2">
-            <WifiOff size={16} /> Offline Mode — changes will sync when reconnected.
-          </span>
-        </div>
-      )}
-
-      {installPrompt && !dismissInstall && (
-        <div className="banner banner-blue">
-          <span className="text-sm">
-            <strong>Install Dadbucks</strong> for quick Home Screen access &amp; offline support.
-          </span>
-          <div className="flex items-center gap-2">
-            <button type="button" className="btn btn-primary btn-sm" onClick={handleInstall}>
-              <Download size={14} /> Install
-            </button>
-            <button
-              type="button"
-              className="banner-close"
-              onClick={() => setDismissInstall(true)}
-              aria-label="Dismiss install banner"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {settings.bannerText && dismissedBanner !== settings.bannerText && (
-        <div className={`banner banner-${settings.bannerStyle || 'emerald'}`}>
-          <span>
-            {settings.bannerIcon} {settings.bannerText}
-          </span>
-          <button
-            type="button"
-            className="banner-close"
-            onClick={() => setDismissedBanner(settings.bannerText)}
-            aria-label="Dismiss banner"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-
-      <nav className="nav-tabs" aria-label="Main navigation">
-        {navItems.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={`nav-tab ${activeTab === item.id ? 'active' : ''}`}
-            onClick={() => onTabChange(item.id)}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-            {item.badge !== undefined && item.badge > 0 && (
-              <span className="badge-dot">{item.badge}</span>
-            )}
-          </button>
-        ))}
       </nav>
 
-      <main>{children}</main>
+      <div className="app-body">
+        <header className="topbar">
+          <div className="topbar-inner">
+            <div className="topbar-brand">
+              <div className="topbar-logo topbar-logo-mobile">
+                {activeKid ? activeKid.avatar : settings.roomIcon}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div className="topbar-title">
+                  {activeKid ? `${activeKid.name}’s Dadbucks` : settings.familyName}
+                </div>
+                <div className="topbar-status">
+                  <span className={`status-dot ${syncStatus}`} aria-hidden="true" />
+                  <span>{statusLabel}</span>
+                </div>
+              </div>
+            </div>
+            <div className="topbar-actions">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={onToggleTheme}
+                title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+                aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              >
+                {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={onOpenNotifications}
+                title="Notifications"
+                aria-label={
+                  unreadAlertCount > 0
+                    ? `Open notifications (${unreadAlertCount} unread)`
+                    : 'Open notifications'
+                }
+              >
+                <Bell size={20} />
+                {unreadAlertCount > 0 && (
+                  <span className="badge-dot">{unreadAlertCount > 99 ? '99+' : unreadAlertCount}</span>
+                )}
+              </button>
+              {session.role === 'parent' && onOpenSettings && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={onOpenSettings}
+                  title="Room Settings"
+                  aria-label="Open room settings"
+                >
+                  <Settings size={20} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={onLock}
+                title="Lock / Sign Out"
+                aria-label="Lock room"
+              >
+                <Lock size={20} />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="app-content">
+          {session.mode === 'demo' && onDemoSwitchRole && (
+            <div className="demo-bar" aria-label="Demo mode role switcher">
+              <span className="demo-badge">DEMO</span>
+              <div className="demo-bar-chips">
+                <button
+                  type="button"
+                  className={`demo-chip ${session.role === 'parent' ? 'active' : ''}`}
+                  aria-pressed={session.role === 'parent'}
+                  onClick={() => onDemoSwitchRole('parent')}
+                >
+                  Parent
+                </button>
+                {data.kidOrder.map((kidId) => {
+                  const k = data.kids[kidId];
+                  if (!k) return null;
+                  const isSelected = session.role === 'kid' && session.kidId === kidId;
+                  return (
+                    <button
+                      key={kidId}
+                      type="button"
+                      className={`demo-chip ${isSelected ? 'active' : ''}`}
+                      aria-pressed={isSelected}
+                      onClick={() => onDemoSwitchRole('kid', kidId)}
+                    >
+                      <span aria-hidden="true">{k.avatar}</span> {k.name}
+                    </button>
+                  );
+                })}
+                {onDemoReset && (
+                  <button
+                    type="button"
+                    className="demo-chip demo-chip-reset"
+                    onClick={onDemoReset}
+                    title="Reset demo data"
+                    aria-label="Reset demo data"
+                  >
+                    <RotateCcw size={13} aria-hidden="true" /> Reset
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {!online && (
+            <div className="banner banner-danger" role="alert">
+              <span className="flex items-center gap-2">
+                <WifiOff size={18} aria-hidden="true" /> Offline Mode — changes will sync when reconnected.
+              </span>
+            </div>
+          )}
+
+          {installPrompt && !dismissInstall && (
+            <div className="banner banner-blue">
+              <span className="text-sm">
+                <strong>Install Dadbucks</strong> for quick Home Screen access &amp; offline support.
+              </span>
+              <div className="flex items-center gap-2">
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleInstall}>
+                  <Download size={16} aria-hidden="true" /> Install
+                </button>
+                <button
+                  type="button"
+                  className="banner-close"
+                  onClick={() => setDismissInstall(true)}
+                  aria-label="Dismiss install banner"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {settings.bannerText && dismissedBanner !== settings.bannerText && (
+            <div className={`banner banner-${settings.bannerStyle || 'emerald'}`}>
+              <span>
+                {settings.bannerIcon} {settings.bannerText}
+              </span>
+              <button
+                type="button"
+                className="banner-close"
+                onClick={() => setDismissedBanner(settings.bannerText)}
+                aria-label="Dismiss banner"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          )}
+
+          {children}
+        </main>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Flame, HandCoins, Send, Target, X } from 'lucide-react';
+import { Award, Clock, Flame, HandCoins, Send, ShieldCheck, Target, X } from 'lucide-react';
 import { BADGE_CATALOG } from '../../data/starterTemplates';
 import { computeKidBalances } from '../../engine/balances';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
@@ -94,67 +94,72 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
 
   return (
     <div>
-      <div className={`hero-wallet ${balances.availableDb < 0 ? 'negative' : ''}`}>
-        <div className="hero-label">Available Dadbucks</div>
-        <div
-          className="hero-amount"
-          style={{ color: balances.availableDb < 0 ? 'var(--danger)' : 'var(--emerald)' }}
-        >
-          {formatDb(balances.availableDb)}
-        </div>
-        <div className="flex items-center justify-center gap-2 flex-wrap">
-          {balances.heldDb > 0 && (
-            <span className="pill pill-gold">🔒 {formatDb(balances.heldDb)} reserved</span>
+      <div className="adaptive-split">
+        <div className={`banknote-card ${balances.availableDb < 0 ? 'negative' : ''}`}>
+          <div className="banknote-top">
+            <span className="banknote-seal">
+              <ShieldCheck size={14} aria-hidden="true" /> Dadbucks Mint
+            </span>
+            <span className="banknote-serial">{kid.name.toUpperCase()}</span>
+          </div>
+          <div className="banknote-balance-wrap">
+            <div className="banknote-label">Available Dadbucks</div>
+            <div className="hero-amount">{formatDb(balances.availableDb)}</div>
+          </div>
+          <div className="banknote-pills">
+            {balances.heldDb > 0 && (
+              <span className="banknote-pill gold db-mono">{formatDb(balances.heldDb)} reserved</span>
+            )}
+            <span className="banknote-pill gold db-mono">+{formatDb(balances.weeklyEarnedDb)} this week</span>
+            <span className="banknote-pill">{balances.weeklyChoresCompleted} chores/wk</span>
+          </div>
+          {balances.availableDb < 0 && (
+            <div className="text-xs" style={{ fontWeight: 700, color: '#ffe4e6', position: 'relative' }}>
+              Balance is negative — finish chores to pay it back!
+            </div>
           )}
-          <span className="pill pill-emerald">+{formatDb(balances.weeklyEarnedDb)} this week</span>
-          <span className="pill pill-blue">{balances.weeklyChoresCompleted} chores/wk</span>
         </div>
-        {balances.availableDb < 0 && (
-          <div className="text-xs mt-2" style={{ color: 'var(--danger)', fontWeight: 700 }}>
-            Balance is negative — finish chores to pay it back!
-          </div>
-        )}
-      </div>
 
-      {/* Savings Goal Card */}
-      <div className="card">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="font-bold flex items-center gap-2">
-            <Target size={17} color="var(--gold)" /> Savings Goal
+        {/* Savings Goal Card */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+            <div className="font-bold flex items-center gap-2">
+              <Target size={18} color="var(--gold)" aria-hidden="true" /> Savings Goal
+            </div>
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" className="btn btn-sm" onClick={() => setGoalModal(true)}>
+                {activeGoal ? 'Edit Goal' : 'Custom Goal'}
+              </button>
+              <button type="button" className="btn btn-sm btn-primary" onClick={onGoToRewards}>
+                Browse Rewards
+              </button>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <button type="button" className="btn btn-sm" onClick={() => setGoalModal(true)}>
-              {activeGoal ? 'Edit Goal' : 'Custom Goal'}
-            </button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={onGoToRewards}>
-              Browse Rewards
-            </button>
-          </div>
-        </div>
-        {activeGoal ? (
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <div className="font-bold">
-                {activeGoal.icon} {activeGoal.title}
+          {activeGoal ? (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="font-bold">
+                  {activeGoal.icon} {activeGoal.title}
+                </div>
+                <span className="pill pill-gold db-mono">
+                  {formatDb(Math.max(0, balances.availableDb))} / {formatDb(activeGoal.targetDb)}
+                </span>
               </div>
-              <span className="pill pill-gold">
-                {formatDb(Math.max(0, balances.availableDb))} / {formatDb(activeGoal.targetDb)}
-              </span>
+              <div className="progress-track">
+                <div className="progress-fill gold" style={{ width: `${goalPct}%` }} />
+              </div>
+              <div className="text-xs text-muted mt-2">
+                {goalRemaining === 0
+                  ? 'You have enough Dadbucks! Tap Browse Rewards to redeem it!'
+                  : `${formatDb(goalRemaining)} more to go (${goalPct}%)`}
+              </div>
             </div>
-            <div className="progress-track">
-              <div className="progress-fill gold" style={{ width: `${goalPct}%` }} />
+          ) : (
+            <div className="text-sm text-muted">
+              Pin a favorite reward from the Rewards Store or set a custom goal to track progress!
             </div>
-            <div className="text-xs text-muted mt-2">
-              {goalRemaining === 0
-                ? '🎉 You have enough Dadbucks! Tap Browse Rewards to redeem it!'
-                : `${formatDb(goalRemaining)} more to go (${goalPct}%)`}
-            </div>
-          </div>
-        ) : (
-          <div className="text-sm text-muted">
-            Pin a favorite reward from the Rewards Store or set a custom goal to track progress!
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Streak + Quick Transfer/IOU Actions */}
@@ -163,12 +168,21 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
           <div className="flex items-center justify-between">
             <div>
               <div className="stat-label">Current Streak</div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--gold)' }}>
-                <Flame size={22} style={{ verticalAlign: 'middle' }} /> {kid.streakCurrent} days
+              <div
+                className="db-mono"
+                style={{ fontSize: '1.85rem', fontWeight: 700, color: 'var(--gold)', marginTop: 2 }}
+              >
+                {kid.streakCurrent} days
               </div>
               <div className="text-xs text-muted">Best streak: {kid.streakBest} days</div>
             </div>
-            <div style={{ fontSize: '2.2rem' }}>🔥</div>
+            <div
+              className="section-icon gold"
+              style={{ width: 48, height: 48, borderRadius: 'var(--md-sys-shape-full)' }}
+              aria-hidden="true"
+            >
+              <Flame size={24} />
+            </div>
           </div>
         </div>
 
@@ -216,7 +230,9 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
       {/* Pending Requests Tracker */}
       {(myPendingRedemptions.length > 0 || myPendingRequests.length > 0) && (
         <div className="card">
-          <div className="font-bold text-sm mb-2">⏳ Waiting on Parent</div>
+          <div className="font-bold text-sm mb-2 flex items-center gap-2">
+            <Clock size={16} color="var(--gold)" aria-hidden="true" /> Waiting on Parent
+          </div>
           {myPendingRedemptions.map((r) => (
             <div key={r.id} className="list-row">
               <div className="row-main items-center">
@@ -252,23 +268,26 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
         </div>
       )}
 
-      {/* Badges Showcase */}
+      {/* Badges Showcase — Circular Enamel Medallions */}
       <div className="section-header">
         <div>
           <h3 className="section-title">
-            🏅 Badges ({Object.keys(kid.badges ?? {}).length}/{BADGE_CATALOG.length})
+            <span className="section-icon gold" aria-hidden="true">
+              <Award size={16} />
+            </span>
+            Badges ({Object.keys(kid.badges ?? {}).length}/{BADGE_CATALOG.length})
           </h3>
-          <p className="section-sub">Unlock badges by completing chores, streaks &amp; saving!</p>
+          <p className="section-sub">Unlock medallions by completing chores, streaks &amp; saving!</p>
         </div>
       </div>
-      <div className="badges-grid">
+      <div className="medallions-grid">
         {BADGE_CATALOG.map((b) => {
           const unlocked = Boolean(kid.badges?.[b.id]);
           return (
-            <div key={b.id} className={`badge-tile ${unlocked ? 'unlocked' : 'locked'}`}>
-              <div className="badge-icon">{b.icon}</div>
-              <div className="badge-name">{b.name}</div>
-              <div className="badge-hint">{b.hint}</div>
+            <div key={b.id} className={`medallion-tile ${unlocked ? 'unlocked' : 'locked'}`}>
+              <div className="medallion-ring" aria-hidden="true">{b.icon}</div>
+              <div className="medallion-name">{b.name}</div>
+              <div className="medallion-hint">{b.hint}</div>
             </div>
           );
         })}
@@ -277,11 +296,22 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
       {/* Custom Goal Modal */}
       {goalModal && (
         <div className="modal-backdrop" onClick={() => setGoalModal(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Custom savings goal"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="modal-title">🎯 Custom Savings Goal</h3>
-              <button type="button" className="icon-btn" onClick={() => setGoalModal(false)}>
-                <X size={16} />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setGoalModal(false)}
+              >
+                <X size={20} />
               </button>
             </div>
             <div className="modal-body">
@@ -333,13 +363,24 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
       {/* Transfer / IOU Modal */}
       {reqModal && (
         <div className="modal-backdrop" onClick={() => setReqModal(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={reqModal === 'transfer' ? 'Send Dadbucks to sibling' : 'Ask parent for an IOU'}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="modal-title">
                 {reqModal === 'transfer' ? '💸 Send DB to Sibling' : '🤝 Ask Parent for an IOU'}
               </h3>
-              <button type="button" className="icon-btn" onClick={() => setReqModal(null)}>
-                <X size={16} />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setReqModal(null)}
+              >
+                <X size={20} />
               </button>
             </div>
             <div className="modal-body">

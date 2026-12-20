@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Archive, CheckCircle2, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Archive, CheckCircle2, CheckSquare, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { STARTER_CHORES, dayNameShort } from '../../data/starterTemplates';
 import { evaluateDeadline } from '../../engine/chores';
 import { formatDb } from '../../engine/normalize';
@@ -63,7 +63,12 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
     <div>
       <div className="section-header">
         <div>
-          <h2 className="section-title">🧹 Chores Manager</h2>
+          <h2 className="section-title">
+            <span className="section-icon" aria-hidden="true">
+              <CheckSquare size={16} />
+            </span>
+            Chores Manager
+          </h2>
           <p className="section-sub">Create recurring chores, bounties, and deadlines.</p>
         </div>
         <div className="flex gap-2">
@@ -106,7 +111,7 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
         {([
           ['active', 'All Active'],
           ['recurring', 'Recurring'],
-          ['bounty', '🏴‍☠️ Bounties'],
+          ['bounty', 'Bounties'],
           ['archived', 'Archived']
         ] as const).map(([id, label]) => (
           <button
@@ -123,7 +128,8 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
       {chores.length === 0 ? (
         <div className="empty-state">No chores in this view yet. Tap “New Chore” to add one!</div>
       ) : (
-        chores.map((chore) => {
+        <div className="grid-chores">
+        {chores.map((chore) => {
           const deadline = evaluateDeadline(chore, Date.now(), data.settings.timeZone);
           const schedLabel =
             chore.scheduleType === 'custom_days'
@@ -171,28 +177,28 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
                     type="button"
                     className="icon-btn"
                     title="Edit chore"
+                    aria-label={`Edit ${chore.title}`}
                     onClick={() => setEditing(chore)}
-                    style={{ minWidth: 34, minHeight: 34, padding: 0 }}
                   >
-                    <Pencil size={14} />
+                    <Pencil size={18} />
                   </button>
                   <button
                     type="button"
                     className="icon-btn"
                     title={chore.archived ? 'Restore' : 'Archive'}
+                    aria-label={chore.archived ? `Restore ${chore.title}` : `Archive ${chore.title}`}
                     onClick={() => adapter.archiveChore(chore.id, !chore.archived)}
-                    style={{ minWidth: 34, minHeight: 34, padding: 0 }}
                   >
-                    <Archive size={14} />
+                    <Archive size={18} />
                   </button>
                   <button
                     type="button"
                     className="icon-btn"
                     title="Delete chore"
+                    aria-label={`Delete ${chore.title}`}
                     onClick={() => adapter.deleteChore(chore.id)}
-                    style={{ minWidth: 34, minHeight: 34, padding: 0 }}
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={18} />
                   </button>
                 </div>
               </div>
@@ -218,7 +224,8 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
               )}
             </div>
           );
-        })
+        })}
+        </div>
       )}
 
       {editing && (

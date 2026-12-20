@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Clock, X } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Flag, Hourglass, X } from 'lucide-react';
 import { getChoresForKid, type ChoreWithState } from '../../engine/chores';
 import { formatDb } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
@@ -124,7 +124,7 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
                 style={{ flex: 1 }}
                 onClick={() => handleClaim(item)}
               >
-                🏴‍☠️ Claim Bounty
+                <Flag size={14} aria-hidden="true" /> Claim Bounty
               </button>
               <button
                 type="button"
@@ -159,32 +159,51 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
     <div>
       <div className="section-header">
         <div>
-          <h2 className="section-title">✅ My Chores ({buckets.myChores.length})</h2>
+          <h2 className="section-title">
+            <span className="section-icon" aria-hidden="true">
+              <CheckCircle2 size={16} />
+            </span>
+            My Chores ({buckets.myChores.length})
+          </h2>
           <p className="section-sub">Finish chores before the deadline to earn bonus Dadbucks!</p>
         </div>
       </div>
       {buckets.myChores.length === 0 ? (
         <div className="empty-state">All your personal chores are done! Check bounties below.</div>
       ) : (
-        buckets.myChores.map((item) => renderCard(item, 'mine'))
+        <div className="grid-chores">
+          {buckets.myChores.map((item) => renderCard(item, 'mine'))}
+        </div>
       )}
 
       {buckets.bounties.length > 0 && (
         <>
           <div className="section-header">
             <div>
-              <h2 className="section-title">🏴‍☠️ Up for Grabs Bounties</h2>
+              <h2 className="section-title">
+                <span className="section-icon gold" aria-hidden="true">
+                  <Flag size={15} />
+                </span>
+                Up for Grabs Bounties
+              </h2>
               <p className="section-sub">First sibling to grab it gets to earn the Dadbucks!</p>
             </div>
           </div>
-          {buckets.bounties.map((item) => renderCard(item, 'bounty'))}
+          <div className="grid-chores">
+            {buckets.bounties.map((item) => renderCard(item, 'bounty'))}
+          </div>
         </>
       )}
 
       {buckets.pendingApproval.length > 0 && (
         <>
           <div className="section-header">
-            <h3 className="section-title">⏳ Waiting for Parent Approval</h3>
+            <h3 className="section-title">
+              <span className="section-icon" aria-hidden="true">
+                <Clock size={15} />
+              </span>
+              Waiting for Parent Approval
+            </h3>
           </div>
           {buckets.pendingApproval.map((item) => (
             <div key={item.chore.id} className="list-row">
@@ -206,7 +225,12 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
       {buckets.completed.length > 0 && (
         <>
           <div className="section-header">
-            <h3 className="section-title">🎉 Completed This Period</h3>
+            <h3 className="section-title">
+              <span className="section-icon" aria-hidden="true">
+                <CheckCircle2 size={15} />
+              </span>
+              Completed This Period
+            </h3>
           </div>
           {buckets.completed.map((item) => (
             <div key={item.chore.id} className="list-row" style={{ opacity: 0.78 }}>
@@ -225,7 +249,12 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
       {buckets.expired.length > 0 && (
         <>
           <div className="section-header">
-            <h3 className="section-title">⌛ Expired</h3>
+            <h3 className="section-title">
+              <span className="section-icon" aria-hidden="true">
+                <Hourglass size={15} />
+              </span>
+              Expired
+            </h3>
           </div>
           {buckets.expired.map((item) => (
             <div key={item.chore.id} className="list-row" style={{ opacity: 0.55 }}>
@@ -241,13 +270,24 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
 
       {submitTarget && (
         <div className="modal-backdrop" onClick={() => setSubmitTarget(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Submit ${submitTarget.chore.title}`}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="modal-title">
                 {submitTarget.chore.icon} {submitTarget.chore.title}
               </h3>
-              <button type="button" className="icon-btn" onClick={() => setSubmitTarget(null)}>
-                <X size={16} />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setSubmitTarget(null)}
+              >
+                <X size={20} />
               </button>
             </div>
             <div className="modal-body">

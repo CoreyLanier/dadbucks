@@ -33,13 +33,19 @@ export function NotificationsModal({ alerts, role, kidId, onClose }: Notificatio
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Alerts and notifications"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h3 className="modal-title flex items-center gap-2">
             <Bell size={18} /> Alerts &amp; Notifications
           </h3>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            <X size={16} />
+            <X size={20} />
           </button>
         </div>
         <div className="modal-body">

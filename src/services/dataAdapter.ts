@@ -1,11 +1,13 @@
 import type {
   AlertEvent,
+  ApprovedKidDevice,
   Chore,
   CloudSnapshot,
   CustomGoal,
   KidRequestType,
   LedgerEntry,
   LedgerEntryType,
+  PendingDevice,
   RewardItem,
   Role,
   RoomData,
@@ -124,4 +126,12 @@ export interface RoomDataAdapter {
   getDiagnostics(): DiagnosticsInfo;
   syncNow?(): Promise<void>;
   enableNotifications?(role: Role, kidId?: string): Promise<{ ok: boolean; message: string }>;
+
+  // Device Pairing (Firebase Auth parent-approved kid devices)
+  subscribeDevices?(
+    onUpdate: (pending: PendingDevice[], approved: ApprovedKidDevice[]) => void
+  ): () => void;
+  approvePendingDevice?(uid: string, kidId: string, label: string): Promise<void>;
+  rejectPendingDevice?(uid: string): Promise<void>;
+  revokeKidDevice?(uid: string): Promise<void>;
 }

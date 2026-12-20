@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Minus, Plus, RotateCcw, ShoppingBag, X } from 'lucide-react';
+import { Check, Inbox, Minus, Plus, RotateCcw, ShoppingBag, Users, X } from 'lucide-react';
 import { computeKidBalances } from '../../engine/balances';
 import { evaluateDeadline } from '../../engine/chores';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
@@ -43,6 +43,24 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
     .sort((a, b) => a.createdAt - b.createdAt);
 
   const totalQueue = pendingClaims.length + pendingRedemptions.length + pendingRequests.length;
+
+  const kidSummaries = data.kidOrder
+    .map((kidId) => {
+      const kid = data.kids[kidId];
+      if (!kid) return null;
+      return {
+        kidId,
+        kid,
+        balances: computeKidBalances(data, kidId, Date.now(), data.settings.timeZone)
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  const familyTotalDb = kidSummaries.reduce((sum, k) => sum + k.balances.availableDb, 0);
+  const familyWeeklyChores = kidSummaries.reduce(
+    (sum, k) => sum + k.balances.weeklyChoresCompleted,
+    0
+  );
 
   const openManual = (kidId: string, type: ManualType) => {
     setManualKidId(kidId);
@@ -143,37 +161,54 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
 
   return (
     <div>
+      <div className="treasury-kpi-strip" aria-label="Family treasury summary">
+        <div className="treasury-kpi">
+          <span className="kpi-label">Family Vault</span>
+          <span className="kpi-value accent">{formatDb(familyTotalDb)}</span>
+        </div>
+        <div className="treasury-kpi">
+          <span className="kpi-label">Pending</span>
+          <span className={`kpi-value ${totalQueue > 0 ? 'warn' : ''}`}>{totalQueue}</span>
+        </div>
+        <div className="treasury-kpi">
+          <span className="kpi-label">Chores / Wk</span>
+          <span className="kpi-value">{familyWeeklyChores}</span>
+        </div>
+      </div>
+
       <div className="section-header">
         <div>
-          <h2 className="section-title">👨‍👩‍👧‍👦 Kids Overview</h2>
-          <p className="section-sub">Whole-number Dadbucks balances &amp; quick adjustments.</p>
+          <h2 className="section-title">
+            <span className="section-icon" aria-hidden="true">
+              <Users size={16} />
+            </span>
+            Family Treasury
+          </h2>
+          <p className="section-sub">Whole-number balances &amp; quick adjustments.</p>
         </div>
       </div>
 
       <div className="grid-2 mb-3">
-        {data.kidOrder.map((kidId) => {
-          const kid = data.kids[kidId];
-          if (!kid) return null;
-          const b = computeKidBalances(data, kidId, Date.now(), data.settings.timeZone);
-          return (
-            <div key={kidId} className="card" style={{ marginBottom: 0 }}>
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2">
+        {kidSummaries.map(({ kidId, kid, balances: b }) => (
+            <div key={kidId} className="card kid-treasury-card">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2" style={{ minWidth: 0, flex: 1 }}>
                   <div className="row-icon" style={{ borderColor: kid.color }}>
                     {kid.avatar}
                   </div>
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div className="font-bold">{kid.name}</div>
                     <div className="text-xs text-muted">
-                      🔥 {kid.streakCurrent}d streak · {b.weeklyChoresCompleted} chores/wk
+                      {kid.streakCurrent}d streak · {b.weeklyChoresCompleted} chores/wk
                     </div>
                   </div>
                 </div>
-                <div style={{ textAlign: 'right' }}>
+                <div className="kid-balance-col">
                   <div
+                    className="db-mono"
                     style={{
-                      fontSize: '1.45rem',
-                      fontWeight: 900,
+                      fontSize: '1.35rem',
+                      fontWeight: 700,
                       color: b.availableDb < 0 ? 'var(--danger)' : 'var(--emerald)'
                     }}
                   >
@@ -184,51 +219,50 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                   </div>
                 </div>
               </div>
-              <div className="flex gap-2 mt-2">
+              <div className="kid-card-actions">
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
-                  style={{ flex: 1 }}
                   onClick={() => openManual(kidId, 'bonus')}
                 >
-                  <Plus size={14} /> Bonus
+                  <Plus size={14} aria-hidden="true" /> Bonus
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm btn-danger"
-                  style={{ flex: 1 }}
                   onClick={() => openManual(kidId, 'fine')}
                 >
-                  <Minus size={14} /> Fine
+                  <Minus size={14} aria-hidden="true" /> Fine
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  style={{ flex: 1 }}
                   onClick={() => openManual(kidId, 'custom_spend')}
                 >
-                  <ShoppingBag size={14} /> Spend
+                  <ShoppingBag size={14} aria-hidden="true" /> Spend
                 </button>
               </div>
             </div>
-          );
-        })}
+        ))}
       </div>
 
       <div className="section-header">
         <div>
           <h2 className="section-title">
-            📥 Approval Queue{' '}
+            <span className="section-icon gold" aria-hidden="true">
+              <Inbox size={16} />
+            </span>
+            Approval Inbox
             {totalQueue > 0 && <span className="pill pill-danger">{totalQueue} waiting</span>}
           </h2>
-          <p className="section-sub">Verify chores, fulfill rewards, and review sibling requests.</p>
+          <p className="section-sub">Verify chores, fulfill rewards, and review requests.</p>
         </div>
       </div>
 
       {totalQueue === 0 ? (
         <div className="empty-state">All caught up! Zero pending approvals right now.</div>
       ) : (
-        <>
+        <div className="inbox-panel">
           {pendingClaims.map((claim) => {
             const chore = data.chores[claim.choreId];
             const kid = data.kids[claim.kidId];
@@ -237,7 +271,7 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
               : null;
             const suggested = deadline?.effectiveValueDb ?? chore?.valueDb ?? 1;
             return (
-              <div key={claim.id} className="card">
+              <div key={claim.id} className="inbox-row">
                 <div className="row-main">
                   <div className="row-icon">{chore?.icon ?? '✅'}</div>
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -246,12 +280,12 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                     </div>
                     {claim.kidNote && <div className="row-meta">“{claim.kidNote}”</div>}
                     <div className="row-pills">
-                      <span className="pill pill-emerald">+{formatDb(suggested)}</span>
+                      <span className="pill pill-emerald db-mono">+{formatDb(suggested)}</span>
                       {deadline && deadline.bonusAppliedDb > 0 && (
-                        <span className="pill pill-gold">+{deadline.bonusAppliedDb} on-time bonus</span>
+                        <span className="pill pill-gold db-mono">+{deadline.bonusAppliedDb} early</span>
                       )}
                       {deadline && deadline.penaltyAppliedDb > 0 && (
-                        <span className="pill pill-danger">−{deadline.penaltyAppliedDb} late</span>
+                        <span className="pill pill-danger db-mono">−{deadline.penaltyAppliedDb} late</span>
                       )}
                       <span className="pill pill-muted">
                         {formatRelativeTime(claim.submittedAt ?? Date.now())}
@@ -259,27 +293,27 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                     </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2 mt-3">
+                <div className="inbox-row-actions">
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => quickApproveClaim(claim)}
                   >
-                    <Check size={14} /> Approve ({suggested} DB)
+                    <Check size={14} aria-hidden="true" /> Approve ({suggested} DB)
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm"
                     onClick={() => openClaimReview(claim, 'approve')}
                   >
-                    Adjust DB
+                    Adjust
                   </button>
                   <button
                     type="button"
                     className="btn btn-danger btn-sm"
                     onClick={() => openClaimReview(claim, 'reject')}
                   >
-                    <RotateCcw size={14} /> Send Back
+                    <RotateCcw size={14} aria-hidden="true" /> Redo
                   </button>
                 </div>
               </div>
@@ -289,7 +323,7 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
           {pendingRedemptions.map((red) => {
             const kid = data.kids[red.kidId];
             return (
-              <div key={red.id} className="card card-featured">
+              <div key={red.id} className="inbox-row kind-redemption">
                 <div className="row-main">
                   <div className="row-icon">{red.rewardIcon}</div>
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -298,21 +332,21 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                     </div>
                     {red.kidNote && <div className="row-meta">“{red.kidNote}”</div>}
                     <div className="row-pills">
-                      <span className="pill pill-gold">{formatDb(red.costDb)}</span>
+                      <span className="pill pill-gold db-mono">{formatDb(red.costDb)}</span>
                       <span className={`pill ${red.status === 'approved' ? 'pill-emerald' : 'pill-blue'}`}>
-                        {red.status === 'approved' ? 'Approved — Needs Fulfilling' : 'Pending (DB Held)'}
+                        {red.status === 'approved' ? 'Approved — Fulfill' : 'Pending (DB Held)'}
                       </span>
                       <span className="pill pill-muted">{formatRelativeTime(red.createdAt)}</span>
                     </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2 mt-3">
+                <div className="inbox-row-actions">
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => handleRedemption(red, 'fulfill')}
                   >
-                    <Check size={14} /> {red.status === 'approved' ? 'Mark Fulfilled' : 'Approve & Fulfill'}
+                    <Check size={14} aria-hidden="true" /> {red.status === 'approved' ? 'Fulfill' : 'Approve & Fulfill'}
                   </button>
                   {red.status === 'pending' && (
                     <button
@@ -320,7 +354,7 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                       className="btn btn-sm"
                       onClick={() => handleRedemption(red, 'approve')}
                     >
-                      Approve (Fulfill Later)
+                      Approve Later
                     </button>
                   )}
                   <button
@@ -328,7 +362,7 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                     className="btn btn-danger btn-sm"
                     onClick={() => handleRedemption(red, 'decline')}
                   >
-                    Decline &amp; Refund
+                    Refund
                   </button>
                 </div>
               </div>
@@ -339,7 +373,7 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
             const fromKid = data.kids[req.fromKidId];
             const toKid = req.toKidId ? data.kids[req.toKidId] : null;
             return (
-              <div key={req.id} className="card">
+              <div key={req.id} className="inbox-row kind-request">
                 <div className="row-main">
                   <div className="row-icon">{req.type === 'transfer' ? '💸' : '🤝'}</div>
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -350,19 +384,19 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                     </div>
                     <div className="row-meta">“{req.note}”</div>
                     <div className="row-pills">
-                      <span className="pill pill-purple">{formatDb(req.amountDb)}</span>
+                      <span className="pill pill-purple db-mono">{formatDb(req.amountDb)}</span>
                       <span className="pill pill-muted">{req.type === 'transfer' ? 'Transfer' : 'IOU'}</span>
                       <span className="pill pill-muted">{formatRelativeTime(req.createdAt)}</span>
                     </div>
                   </div>
                 </div>
-                <div className="flex gap-2 mt-3">
+                <div className="inbox-row-actions">
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => handleRequest(req, 'approve')}
                   >
-                    <Check size={14} /> Approve
+                    <Check size={14} aria-hidden="true" /> Approve
                   </button>
                   <button
                     type="button"
@@ -375,19 +409,30 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
               </div>
             );
           })}
-        </>
+        </div>
       )}
 
       {/* Manual Bonus / Fine / Spend Modal */}
       {manualKidId && (
         <div className="modal-backdrop" onClick={() => setManualKidId(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Adjust wallet"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="modal-title">
                 Adjust {data.kids[manualKidId]?.avatar} {data.kids[manualKidId]?.name}’s Wallet
               </h3>
-              <button type="button" className="icon-btn" onClick={() => setManualKidId(null)}>
-                <X size={16} />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setManualKidId(null)}
+              >
+                <X size={20} />
               </button>
             </div>
             <div className="modal-body">
@@ -441,13 +486,24 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
       {/* Custom Claim Review Modal */}
       {reviewClaim && (
         <div className="modal-backdrop" onClick={() => setReviewClaim(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={reviewMode === 'approve' ? 'Approve and adjust Dadbucks' : 'Send back for redo'}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="modal-title">
                 {reviewMode === 'approve' ? 'Approve & Adjust DB' : 'Send Back for Redo'}
               </h3>
-              <button type="button" className="icon-btn" onClick={() => setReviewClaim(null)}>
-                <X size={16} />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setReviewClaim(null)}
+              >
+                <X size={20} />
               </button>
             </div>
             <div className="modal-body">

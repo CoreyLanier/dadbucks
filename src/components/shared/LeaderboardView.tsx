@@ -18,7 +18,10 @@ export function LeaderboardView({ data, role, currentKidId }: LeaderboardViewPro
       <div className="section-header">
         <div>
           <h2 className="section-title">
-            <Trophy size={18} /> Family Leaderboard
+            <span className="section-icon gold" aria-hidden="true">
+              <Trophy size={16} />
+            </span>
+            Family Leaderboard
           </h2>
           <p className="section-sub">
             Ranked by chores completed this week &amp; active streaks.

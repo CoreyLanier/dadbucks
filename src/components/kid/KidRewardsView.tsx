@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Gift, Star, Target, X } from 'lucide-react';
+import { Gift, Sparkles, Star, Target, X } from 'lucide-react';
 import { REWARD_CATEGORIES } from '../../data/starterTemplates';
 import { checkRewardEligibility, computeKidBalances } from '../../engine/balances';
 import { formatDb } from '../../engine/normalize';
@@ -54,26 +54,29 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
     const pct = Math.min(100, Math.max(0, Math.round((Math.max(0, balances.availableDb) / r.costDb) * 100)));
 
     return (
-      <div
+      <article
         key={r.id}
-        className={`card ${r.featured && !isCashOut ? 'card-featured' : ''} ${
-          isCashOut ? 'card-cashout' : ''
+        className={`ticket-card ${r.featured && !isCashOut ? 'featured' : ''} ${
+          isCashOut ? 'cashout' : ''
         }`}
-        style={{ marginBottom: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
       >
-        <div>
-          <div className="row-main">
-            <div className="row-icon">{r.icon}</div>
-            <div>
-              <div className="row-title">{r.title}</div>
-              {r.description && <div className="row-meta">{r.description}</div>}
+        <div className="ticket-body">
+          <div className="ticket-header">
+            <div className="row-main">
+              <div className="row-icon">{r.icon}</div>
+              <div style={{ minWidth: 0 }}>
+                <div className="row-title">{r.title}</div>
+                {r.description && <div className="row-meta">{r.description}</div>}
+              </div>
             </div>
+            <span className="ticket-price">{formatDb(r.costDb)}</span>
           </div>
-          <div className="row-pills mt-2">
-            <span className={`pill ${isCashOut ? 'pill-muted' : 'pill-gold'}`}>
-              {formatDb(r.costDb)}
-            </span>
-            {r.featured && !isCashOut && <span className="pill pill-gold">⭐ Best Value</span>}
+          <div className="row-pills" style={{ marginTop: 2 }}>
+            {r.featured && !isCashOut && (
+              <span className="pill pill-gold">
+                <Star size={11} fill="currentColor" aria-hidden="true" /> Best Value
+              </span>
+            )}
             {elig.remainingStock !== undefined && (
               <span className="pill pill-blue">{elig.remainingStock} left</span>
             )}
@@ -82,7 +85,7 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
             )}
           </div>
           {!elig.eligible && elig.missingDb > 0 && (
-            <div className="mt-2">
+            <div style={{ marginTop: 'auto', paddingTop: 4 }}>
               <div className="progress-track" style={{ height: 7 }}>
                 <div className="progress-fill gold" style={{ width: `${pct}%` }} />
               </div>
@@ -93,14 +96,16 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
           )}
         </div>
 
-        <div className="flex gap-2 mt-3">
+        <div className="ticket-divider" aria-hidden="true" />
+
+        <div className="ticket-footer">
           <button
             type="button"
             className={`btn btn-sm ${isPinned ? 'btn-gold' : ''}`}
             onClick={() => handlePinGoal(r)}
             title="Pin as Savings Goal"
           >
-            <Target size={14} /> {isPinned ? 'Goal' : 'Save'}
+            <Target size={14} aria-hidden="true" /> {isPinned ? 'Goal' : 'Save'}
           </button>
           <button
             type="button"
@@ -115,7 +120,7 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
             {elig.eligible ? 'Redeem Now' : elig.reason || 'Unavailable'}
           </button>
         </div>
-      </div>
+      </article>
     );
   };
 
@@ -124,10 +129,13 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
       <div className="section-header">
         <div>
           <h2 className="section-title">
-            <Gift size={18} /> Rewards Store
+            <span className="section-icon" aria-hidden="true">
+              <Gift size={16} />
+            </span>
+            Rewards Store
           </h2>
           <p className="section-sub">
-            You have <strong style={{ color: 'var(--emerald)' }}>{formatDb(balances.availableDb)}</strong> available to spend.
+            You have <strong className="db-mono" style={{ color: 'var(--emerald)' }}>{formatDb(balances.availableDb)}</strong> available to spend.
           </p>
         </div>
       </div>
@@ -145,7 +153,7 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
           className={`filter-pill ${filter === 'featured' ? 'active' : ''}`}
           onClick={() => setFilter('featured')}
         >
-          ⭐ Featured
+          Featured
         </button>
         {REWARD_CATEGORIES.map((c) => (
           <button
@@ -154,7 +162,7 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
             className={`filter-pill ${filter === c.id ? 'active' : ''}`}
             onClick={() => setFilter(c.id)}
           >
-            {c.icon} {c.shortLabel}
+            <span aria-hidden="true">{c.icon}</span> {c.shortLabel}
           </button>
         ))}
       </div>
@@ -164,7 +172,10 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
         <div className="mb-3">
           <div className="section-header">
             <h3 className="section-title">
-              <Star size={16} color="var(--gold)" fill="var(--gold)" /> Top Picks &amp; Experiences
+              <span className="section-icon gold" aria-hidden="true">
+                <Sparkles size={15} />
+              </span>
+              Top Picks &amp; Experiences
             </h3>
           </div>
           <div className="grid-rewards">
@@ -204,13 +215,24 @@ export function KidRewardsView({ data, kidId, adapter }: KidRewardsViewProps) {
 
       {confirmReward && (
         <div className="modal-backdrop" onClick={() => setConfirmReward(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Redeem ${confirmReward.title}`}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="modal-title">
                 Redeem {confirmReward.icon} {confirmReward.title}?
               </h3>
-              <button type="button" className="icon-btn" onClick={() => setConfirmReward(null)}>
-                <X size={16} />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setConfirmReward(null)}
+              >
+                <X size={20} />
               </button>
             </div>
             <div className="modal-body">

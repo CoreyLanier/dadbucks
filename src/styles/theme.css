@@ -1,74 +1,201 @@
 :root,
-[data-theme='dark'] {
-  --bg: #0b1120;
-  --bg-elevated: #0f172a;
-  --surface: #131c31;
-  --surface-2: #1c2842;
-  --surface-hover: #243352;
-  --border: #263450;
-  --border-strong: #36496e;
-
-  --text: #f8fafc;
-  --text-soft: #cbd5e1;
-  --muted: #94a3b8;
-
-  --accent: #10b981;
-  --accent-ink: #052e16;
-  --accent-soft: rgba(16, 185, 129, 0.16);
-
-  --emerald: #10b981;
-  --emerald-soft: rgba(16, 185, 129, 0.16);
-  --gold: #f59e0b;
-  --gold-soft: rgba(245, 158, 11, 0.16);
-  --blue: #38bdf8;
-  --blue-soft: rgba(56, 189, 248, 0.16);
-  --purple: #a78bfa;
-  --purple-soft: rgba(167, 139, 250, 0.16);
-  --danger: #f43f5e;
-  --danger-soft: rgba(244, 63, 94, 0.16);
-
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --backdrop: rgba(2, 6, 23, 0.78);
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-}
-
 [data-theme='light'] {
-  --bg: #f1f5f9;
-  --bg-elevated: #ffffff;
-  --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --surface-hover: #eef2f6;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
+  color-scheme: light;
 
-  --text: #0f172a;
-  --text-soft: #334155;
-  --muted: #64748b;
+  /* Typography — Modern Family Mint */
+  --font-display: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --accent: #059669;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(16, 185, 129, 0.12);
+  /* M3 Surface Hierarchy — Warm Paper-Cream Canvas */
+  --md-sys-color-surface: #faf8f3;
+  --md-sys-color-surface-dim: #e2dcd0;
+  --md-sys-color-surface-bright: #ffffff;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f4f0e7;
+  --md-sys-color-surface-container: #ede8dc;
+  --md-sys-color-surface-container-high: #e5dfd1;
+  --md-sys-color-surface-container-highest: #dcd5c5;
 
-  --emerald: #059669;
-  --emerald-soft: rgba(16, 185, 129, 0.12);
-  --gold: #d97706;
-  --gold-soft: rgba(245, 158, 11, 0.14);
-  --blue: #0284c7;
-  --blue-soft: rgba(2, 132, 199, 0.12);
-  --purple: #7c3aed;
-  --purple-soft: rgba(124, 58, 237, 0.12);
-  --danger: #e11d48;
-  --danger-soft: rgba(225, 29, 72, 0.11);
+  /* M3 On-Surface & Outlines */
+  --md-sys-color-on-surface: #121a16;
+  --md-sys-color-on-surface-variant: #46534b;
+  --md-sys-color-outline: #6b776f;
+  --md-sys-color-outline-variant: #d9d3c5;
+  --md-sys-color-inverse-surface: #18221d;
+  --md-sys-color-inverse-on-surface: #f4f7f5;
 
-  --shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.06);
-  --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.12);
-  --backdrop: rgba(15, 23, 42, 0.5);
+  /* M3 Primary — Deep Forest Mint (7.7:1 with #ffffff) */
+  --md-sys-color-primary: #065f46;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #cdeee0;
+  --md-sys-color-on-primary-container: #022c20;
+
+  /* M3 Secondary */
+  --md-sys-color-secondary: #2f4d41;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #d8ece3;
+  --md-sys-color-on-secondary-container: #0c2c21;
+
+  /* M3 Tertiary — Burnished Warm Gold / Amber */
+  --md-sys-color-tertiary: #9a5200;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #fce4c4;
+  --md-sys-color-on-tertiary-container: #331900;
+
+  /* M3 Error */
+  --md-sys-color-error: #b4232c;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #fde1e2;
+  --md-sys-color-on-error-container: #45060b;
+
+  /* Extended Semantic Roles */
+  --md-sys-color-info: #075985;
+  --md-sys-color-info-container: #dceefe;
+  --md-sys-color-on-info-container: #05263d;
+
+  --md-sys-color-purple: #5b32b8;
+  --md-sys-color-purple-container: #ece3ff;
+  --md-sys-color-on-purple-container: #1f0060;
+
+  /* Tactile Banknote Tokens */
+  --banknote-bg: #064e3b;
+  --banknote-bg-2: #043628;
+  --banknote-ink: #f4fbf7;
+  --banknote-muted: #bce5d4;
+  --banknote-gold: #f5c451;
+  --banknote-border: rgba(245, 196, 81, 0.42);
+  --banknote-chip-bg: rgba(255, 255, 255, 0.14);
+  --banknote-neg-bg: #7f1d1d;
+  --banknote-neg-bg-2: #581212;
+
+  /* M3 Shape Scale */
+  --md-sys-shape-xs: 4px;
+  --md-sys-shape-sm: 8px;
+  --md-sys-shape-md: 12px;
+  --md-sys-shape-lg: 16px;
+  --md-sys-shape-xl: 24px;
+  --md-sys-shape-full: 9999px;
+
+  /* Tactile Elevation */
+  --md-sys-elevation-1: 0 1px 2px rgba(18, 26, 22, 0.06), 0 1px 3px rgba(18, 26, 22, 0.04);
+  --md-sys-elevation-2: 0 4px 12px rgba(18, 26, 22, 0.08), 0 1px 3px rgba(18, 26, 22, 0.06);
+  --md-sys-elevation-3: 0 12px 32px rgba(18, 26, 22, 0.12), 0 2px 6px rgba(18, 26, 22, 0.08);
+  --md-sys-elevation-banknote: 0 10px 26px rgba(6, 78, 59, 0.24), 0 2px 6px rgba(6, 78, 59, 0.14);
+
+  /* Scrim / Backdrop */
+  --backdrop: rgba(18, 26, 22, 0.5);
+
+  /* Legacy Semantic Aliases */
+  --bg: var(--md-sys-color-surface);
+  --bg-elevated: var(--md-sys-color-surface-container-lowest);
+  --surface: var(--md-sys-color-surface-container-lowest);
+  --surface-2: var(--md-sys-color-surface-container-low);
+  --surface-hover: var(--md-sys-color-surface-container);
+  --border: var(--md-sys-color-outline-variant);
+  --border-strong: var(--md-sys-color-outline);
+
+  --text: var(--md-sys-color-on-surface);
+  --text-soft: var(--md-sys-color-on-surface-variant);
+  --muted: var(--md-sys-color-on-surface-variant);
+
+  --accent: var(--md-sys-color-primary);
+  --accent-ink: var(--md-sys-color-on-primary);
+  --accent-soft: var(--md-sys-color-primary-container);
+
+  --emerald: var(--md-sys-color-primary);
+  --emerald-soft: var(--md-sys-color-primary-container);
+  --gold: var(--md-sys-color-tertiary);
+  --gold-soft: var(--md-sys-color-tertiary-container);
+  --blue: var(--md-sys-color-info);
+  --blue-soft: var(--md-sys-color-info-container);
+  --purple: var(--md-sys-color-purple);
+  --purple-soft: var(--md-sys-color-purple-container);
+  --danger: var(--md-sys-color-error);
+  --danger-soft: var(--md-sys-color-error-container);
+
+  --shadow-sm: var(--md-sys-elevation-1);
+  --shadow-md: var(--md-sys-elevation-3);
+  --radius-sm: var(--md-sys-shape-sm);
+  --radius-md: var(--md-sys-shape-md);
+  --radius-lg: var(--md-sys-shape-lg);
 }
 
-* {
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* M3 Surface Hierarchy — Deep Warm Obsidian */
+  --md-sys-color-surface: #0d1310;
+  --md-sys-color-surface-dim: #090e0b;
+  --md-sys-color-surface-bright: #303a35;
+  --md-sys-color-surface-container-lowest: #141c18;
+  --md-sys-color-surface-container-low: #18211c;
+  --md-sys-color-surface-container: #1b2520;
+  --md-sys-color-surface-container-high: #24302a;
+  --md-sys-color-surface-container-highest: #2e3d35;
+
+  /* M3 On-Surface & Outlines */
+  --md-sys-color-on-surface: #f0f4f1;
+  --md-sys-color-on-surface-variant: #b7c4bc;
+  --md-sys-color-outline: #809087;
+  --md-sys-color-outline-variant: #324038;
+  --md-sys-color-inverse-surface: #f0f4f1;
+  --md-sys-color-inverse-on-surface: #141c18;
+
+  /* M3 Primary */
+  --md-sys-color-primary: #6ee7b7;
+  --md-sys-color-on-primary: #022c20;
+  --md-sys-color-primary-container: #064e3b;
+  --md-sys-color-on-primary-container: #cdeee0;
+
+  /* M3 Secondary */
+  --md-sys-color-secondary: #a8cabb;
+  --md-sys-color-on-secondary: #123125;
+  --md-sys-color-secondary-container: #1b3b30;
+  --md-sys-color-on-secondary-container: #d8ece3;
+
+  /* M3 Tertiary */
+  --md-sys-color-tertiary: #f7c36a;
+  --md-sys-color-on-tertiary: #3f2200;
+  --md-sys-color-tertiary-container: #5c3200;
+  --md-sys-color-on-tertiary-container: #fce4c4;
+
+  /* M3 Error */
+  --md-sys-color-error: #ffb3b6;
+  --md-sys-color-on-error: #680012;
+  --md-sys-color-error-container: #7f1d24;
+  --md-sys-color-on-error-container: #fde1e2;
+
+  /* Extended Semantic Roles */
+  --md-sys-color-info: #93ccff;
+  --md-sys-color-info-container: #074166;
+  --md-sys-color-on-info-container: #dceefe;
+
+  --md-sys-color-purple: #cfbcff;
+  --md-sys-color-purple-container: #431896;
+  --md-sys-color-on-purple-container: #ece3ff;
+
+  /* Tactile Banknote Tokens (rich deep emerald + gold in dark mode too) */
+  --banknote-bg: #075943;
+  --banknote-bg-2: #043225;
+  --banknote-ink: #f4fbf7;
+  --banknote-muted: #bce5d4;
+  --banknote-gold: #f5c451;
+  --banknote-border: rgba(245, 196, 81, 0.45);
+  --banknote-chip-bg: rgba(255, 255, 255, 0.14);
+  --banknote-neg-bg: #881b1b;
+  --banknote-neg-bg-2: #4f0e0e;
+
+  --md-sys-elevation-1: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --md-sys-elevation-2: 0 4px 12px rgba(0, 0, 0, 0.48);
+  --md-sys-elevation-3: 0 10px 28px rgba(0, 0, 0, 0.58);
+  --md-sys-elevation-banknote: 0 12px 30px rgba(0, 0, 0, 0.45);
+  --backdrop: rgba(4, 8, 6, 0.72);
+}
+
+*,
+*::before,
+*::after {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
@@ -77,11 +204,14 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  line-height: 1.4;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--font-sans);
+  line-height: 1.45;
   min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 button,
@@ -89,6 +219,7 @@ input,
 select,
 textarea {
   font-family: inherit;
+  color: inherit;
 }
 
 button {
@@ -97,6 +228,22 @@ button {
 }
 
 button:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
   cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -34,16 +34,136 @@ import type {
 } from './types/dadbucks';
 import { fireConfetti, showBrowserNotification } from './utils/celebrate';
 
-const THEME_KEY = 'dadbucks_theme_v1';
+const THEME_KEY = 'dadbucks_theme_v2';
+
+interface M3AccentPalette {
+  primary: string;
+  onPrimary: string;
+  primaryContainer: string;
+  onPrimaryContainer: string;
+  secondaryContainer: string;
+  onSecondaryContainer: string;
+}
+
+const ACCENT_M3_PALETTES: Record<string, { light: M3AccentPalette; dark: M3AccentPalette }> = {
+  '#10b981': {
+    light: {
+      primary: '#065f46',
+      onPrimary: '#ffffff',
+      primaryContainer: '#cdeee0',
+      onPrimaryContainer: '#022c20',
+      secondaryContainer: '#d8ece3',
+      onSecondaryContainer: '#0c2c21'
+    },
+    dark: {
+      primary: '#6ee7b7',
+      onPrimary: '#022c20',
+      primaryContainer: '#064e3b',
+      onPrimaryContainer: '#cdeee0',
+      secondaryContainer: '#1b3b30',
+      onSecondaryContainer: '#d8ece3'
+    }
+  },
+  '#f59e0b': {
+    light: {
+      primary: '#8a4b00',
+      onPrimary: '#ffffff',
+      primaryContainer: '#ffddb8',
+      onPrimaryContainer: '#2d1600',
+      secondaryContainer: '#f6e1c6',
+      onSecondaryContainer: '#261904'
+    },
+    dark: {
+      primary: '#f7bc6c',
+      onPrimary: '#472500',
+      primaryContainer: '#663600',
+      onPrimaryContainer: '#ffddb8',
+      secondaryContainer: '#4f3a1f',
+      onSecondaryContainer: '#f6e1c6'
+    }
+  },
+  '#38bdf8': {
+    light: {
+      primary: '#005c8a',
+      onPrimary: '#ffffff',
+      primaryContainer: '#cde7ff',
+      onPrimaryContainer: '#001e31',
+      secondaryContainer: '#d1e5f5',
+      onSecondaryContainer: '#0b2030'
+    },
+    dark: {
+      primary: '#88cfff',
+      onPrimary: '#00344f',
+      primaryContainer: '#004b72',
+      onPrimaryContainer: '#cde7ff',
+      secondaryContainer: '#223b4d',
+      onSecondaryContainer: '#d1e5f5'
+    }
+  },
+  '#8b5cf6': {
+    light: {
+      primary: '#5b32b8',
+      onPrimary: '#ffffff',
+      primaryContainer: '#e9ddff',
+      onPrimaryContainer: '#1f0060',
+      secondaryContainer: '#e3dbf7',
+      onSecondaryContainer: '#1c1530'
+    },
+    dark: {
+      primary: '#cfbcff',
+      onPrimary: '#35008f',
+      primaryContainer: '#4b1ca5',
+      onPrimaryContainer: '#e9ddff',
+      secondaryContainer: '#3a3052',
+      onSecondaryContainer: '#e3dbf7'
+    }
+  },
+  '#f43f5e': {
+    light: {
+      primary: '#b31b3f',
+      onPrimary: '#ffffff',
+      primaryContainer: '#ffd9df',
+      onPrimaryContainer: '#3f0011',
+      secondaryContainer: '#f7d8de',
+      onSecondaryContainer: '#2e1118'
+    },
+    dark: {
+      primary: '#ffb2be',
+      onPrimary: '#67001e',
+      primaryContainer: '#8f0a2e',
+      onPrimaryContainer: '#ffd9df',
+      secondaryContainer: '#542a33',
+      onSecondaryContainer: '#f7d8de'
+    }
+  },
+  '#14b8a6': {
+    light: {
+      primary: '#00695c',
+      onPrimary: '#ffffff',
+      primaryContainer: '#b8f2e8',
+      onPrimaryContainer: '#00201b',
+      secondaryContainer: '#c7ebe4',
+      onSecondaryContainer: '#06241f'
+    },
+    dark: {
+      primary: '#6cd9cb',
+      onPrimary: '#003730',
+      primaryContainer: '#005046',
+      onPrimaryContainer: '#b8f2e8',
+      secondaryContainer: '#20423c',
+      onSecondaryContainer: '#c7ebe4'
+    }
+  }
+};
 
 export function App() {
   const { showToast } = useToast();
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY);
-      return saved === 'light' ? 'light' : 'dark';
+      return saved === 'dark' ? 'dark' : 'light';
     } catch {
-      return 'dark';
+      return 'light';
     }
   });
 
@@ -67,6 +187,10 @@ export function App() {
   // Apply color theme
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'light' ? '#faf8f3' : '#0d1310');
+    }
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch {
@@ -74,13 +198,27 @@ export function App() {
     }
   }, [theme]);
 
-  // Apply room accent color dynamically
+  // Apply room accent color dynamically via high-contrast M3 tonal palettes
   useEffect(() => {
-    const accent = roomData?.settings.accentColor;
-    if (!accent) return;
-    document.documentElement.style.setProperty('--accent', accent);
-    document.documentElement.style.setProperty('--accent-soft', `${accent}29`);
-  }, [roomData?.settings.accentColor]);
+    const root = document.documentElement.style;
+    const accentKey = roomData?.settings.accentColor?.toLowerCase();
+    const palette = accentKey ? ACCENT_M3_PALETTES[accentKey]?.[theme] : undefined;
+    if (!palette) {
+      root.removeProperty('--md-sys-color-primary');
+      root.removeProperty('--md-sys-color-on-primary');
+      root.removeProperty('--md-sys-color-primary-container');
+      root.removeProperty('--md-sys-color-on-primary-container');
+      root.removeProperty('--md-sys-color-secondary-container');
+      root.removeProperty('--md-sys-color-on-secondary-container');
+      return;
+    }
+    root.setProperty('--md-sys-color-primary', palette.primary);
+    root.setProperty('--md-sys-color-on-primary', palette.onPrimary);
+    root.setProperty('--md-sys-color-primary-container', palette.primaryContainer);
+    root.setProperty('--md-sys-color-on-primary-container', palette.onPrimaryContainer);
+    root.setProperty('--md-sys-color-secondary-container', palette.secondaryContainer);
+    root.setProperty('--md-sys-color-on-secondary-container', palette.onSecondaryContainer);
+  }, [roomData?.settings.accentColor, theme]);
 
   // Subscribe to active room
   useEffect(() => {
@@ -131,8 +269,14 @@ export function App() {
     setActiveTab('home');
   };
 
-  const handleJoinRoom = async (roomId: string, password: string) => {
-    const next = await firebaseAdapter.joinRoom(roomId, password);
+  const handleOpenRoomAsParent = async (roomId: string) => {
+    const next = await firebaseAdapter.openRoomAsParent(roomId);
+    saveSession(next);
+    setSession(next);
+    setActiveTab('home');
+  };
+
+  const handleKidApproved = (next: SessionState) => {
     saveSession(next);
     setSession(next);
     setActiveTab('home');
@@ -175,8 +319,17 @@ export function App() {
     return (
       <AuthGate
         onStartDemo={startDemo}
-        onJoinRoom={handleJoinRoom}
+        onOpenRoomAsParent={handleOpenRoomAsParent}
         onCreateRoom={handleCreateRoom}
+        onRequestKidDevice={(rid, label, onApproved, onErr) =>
+          firebaseAdapter.requestKidDeviceAccess(rid, label, onApproved, onErr)
+        }
+        onKidApproved={handleKidApproved}
+        onWatchParentAuth={(cb) => firebaseAdapter.watchParentAuth(cb)}
+        onSignInGoogle={() => firebaseAdapter.signInParentWithGoogle()}
+        onSignInEmail={(em, pw) => firebaseAdapter.signInParentWithEmail(em, pw)}
+        onCreateEmailAccount={(em, pw) => firebaseAdapter.createParentWithEmail(em, pw)}
+        onSignOutParent={() => firebaseAdapter.signOutParent()}
       />
     );
   }

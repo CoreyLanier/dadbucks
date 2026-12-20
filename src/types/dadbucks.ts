@@ -231,8 +231,23 @@ export interface RoomData {
   ledger: Record<string, LedgerEntry>;
 }
 
+export interface PendingDevice {
+  uid: string;
+  label: string;
+  createdAt: number;
+}
+
+export interface ApprovedKidDevice {
+  uid: string;
+  kidId: string;
+  label?: string;
+  approvedAt?: number;
+}
+
 export interface RoomDocument {
   updatedAt: number;
+  ownerUid?: string;
+  parentUids?: Record<string, boolean>;
   auth: RoomAuth;
   data: RoomData;
   snapshots?: Record<string, CloudSnapshot>;
@@ -245,6 +260,7 @@ export interface SessionState {
   role: Role;
   kidId?: string;
   authHash?: string;
+  ownerEmail?: string | null;
 }
 
 export interface KidBalances {

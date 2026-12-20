@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Search, Trash2, X } from 'lucide-react';
+import { Pencil, ReceiptText, Search, Trash2, X } from 'lucide-react';
 import { computeKidBalances, isCreditType } from '../../engine/balances';
 import { formatDb, formatRelativeTime, formatSignedDb } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
@@ -103,7 +103,12 @@ export function ActivityLedgerView({ data, role, kidId, adapter }: ActivityLedge
     <div>
       <div className="section-header">
         <div>
-          <h2 className="section-title">📜 Activity Ledger &amp; Weekly Stats</h2>
+          <h2 className="section-title">
+            <span className="section-icon" aria-hidden="true">
+              <ReceiptText size={16} />
+            </span>
+            Activity Ledger &amp; Weekly Stats
+          </h2>
           <p className="section-sub">Every earned chore, bonus, fine, redemption &amp; transfer.</p>
         </div>
       </div>
@@ -223,18 +228,16 @@ export function ActivityLedgerView({ data, role, kidId, adapter }: ActivityLedge
                       className="icon-btn"
                       aria-label="Edit entry"
                       onClick={() => openEdit(entry)}
-                      style={{ minWidth: 32, minHeight: 32, padding: 0 }}
                     >
-                      <Pencil size={13} />
+                      <Pencil size={18} />
                     </button>
                     <button
                       type="button"
                       className="icon-btn"
                       aria-label="Delete entry"
                       onClick={() => handleDelete(entry.id)}
-                      style={{ minWidth: 32, minHeight: 32, padding: 0 }}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={18} />
                     </button>
                   </>
                 )}
@@ -246,11 +249,22 @@ export function ActivityLedgerView({ data, role, kidId, adapter }: ActivityLedge
 
       {editing && (
         <div className="modal-backdrop" onClick={() => setEditing(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit ledger entry"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <h3 className="modal-title">Edit Ledger Entry</h3>
-              <button type="button" className="icon-btn" onClick={() => setEditing(null)}>
-                <X size={16} />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setEditing(null)}
+              >
+                <X size={20} />
               </button>
             </div>
             <div className="modal-body">

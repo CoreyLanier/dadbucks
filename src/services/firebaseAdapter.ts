@@ -5,9 +5,16 @@ import {
   type AppCheck
 } from 'firebase/app-check';
 import {
+  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   getAuth,
+  onAuthStateChanged,
   signInAnonymously,
-  type Auth
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type Auth,
+  type User
 } from 'firebase/auth';
 import {
   get,
@@ -35,8 +42,7 @@ import {
 } from '../engine/chores';
 import {
   createPasswordRecord,
-  validateUniquePasswords,
-  verifyPassword
+  validateUniquePasswords
 } from '../engine/crypto';
 import { computeUpdatedStreak, evaluateNewBadges } from '../engine/gamification';
 import {
@@ -48,12 +54,14 @@ import {
 } from '../engine/normalize';
 import type {
   AlertEvent,
+  ApprovedKidDevice,
   Chore,
   CloudSnapshot,
   CustomGoal,
   KidRequestType,
   LedgerEntry,
   LedgerEntryType,
+  PendingDevice,
   RewardItem,
   Role,
   RoomAuth,
@@ -124,21 +132,85 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
 
   private async ensureSignedIn(): Promise<{ uid: string; db: Database }> {
     const { auth, db } = this.ensureInit();
+    await auth.authStateReady();
     if (auth.currentUser) {
       this.uid = auth.currentUser.uid;
       this.authStatus = 'ok';
       return { uid: auth.currentUser.uid, db };
     }
-    try {
-      const cred = await signInAnonymously(auth);
-      this.uid = cred.user.uid;
-      this.authStatus = 'ok';
-      return { uid: cred.user.uid, db };
-    } catch (err) {
-      this.authStatus = 'error';
-      this.lastError = err instanceof Error ? err.message : String(err);
-      throw err;
+    this.authStatus = 'signed-out';
+    throw new Error('Your session expired. Click Back to Sign In to reconnect.');
+  }
+
+  private async ensureParentSignedIn(): Promise<{ uid: string; email: string | null; db: Database }> {
+    const { auth, db } = this.ensureInit();
+    await auth.authStateReady();
+    const user = auth.currentUser;
+    if (!user || user.isAnonymous) {
+      this.authStatus = 'signed-out';
+      throw new Error('Please sign in with Google or email first to manage a family room.');
     }
+    this.uid = user.uid;
+    this.authStatus = 'ok';
+    return { uid: user.uid, email: user.email, db };
+  }
+
+  getCurrentParentUser(): { uid: string; email: string | null } | null {
+    if (!isFirebaseConfigured()) return null;
+    const { auth } = this.ensureInit();
+    const user = auth.currentUser;
+    if (!user || user.isAnonymous) return null;
+    return { uid: user.uid, email: user.email };
+  }
+
+  watchParentAuth(cb: (user: { uid: string; email: string | null } | null) => void): () => void {
+    if (!isFirebaseConfigured()) {
+      cb(null);
+      return () => {};
+    }
+    const { auth } = this.ensureInit();
+    return onAuthStateChanged(auth, (user: User | null) => {
+      if (user && !user.isAnonymous) {
+        this.uid = user.uid;
+        this.authStatus = 'ok';
+        cb({ uid: user.uid, email: user.email });
+      } else {
+        cb(null);
+      }
+    });
+  }
+
+  async signInParentWithGoogle(): Promise<{ uid: string; email: string | null }> {
+    const { auth } = this.ensureInit();
+    const provider = new GoogleAuthProvider();
+    const cred = await signInWithPopup(auth, provider);
+    this.uid = cred.user.uid;
+    this.authStatus = 'ok';
+    return { uid: cred.user.uid, email: cred.user.email };
+  }
+
+  async signInParentWithEmail(email: string, password: string): Promise<{ uid: string; email: string | null }> {
+    const { auth } = this.ensureInit();
+    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+    this.uid = cred.user.uid;
+    this.authStatus = 'ok';
+    return { uid: cred.user.uid, email: cred.user.email };
+  }
+
+  async createParentWithEmail(email: string, password: string): Promise<{ uid: string; email: string | null }> {
+    const { auth } = this.ensureInit();
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    this.uid = cred.user.uid;
+    this.authStatus = 'ok';
+    return { uid: cred.user.uid, email: cred.user.email };
+  }
+
+  async signOutParent(): Promise<void> {
+    if (!isFirebaseConfigured()) return;
+    const { auth } = this.ensureInit();
+    await signOut(auth);
+    this.uid = null;
+    this.authStatus = 'signed-out';
   }
 
   private roomPath(roomId = this.roomId): string {
@@ -213,18 +285,19 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     if (input.kids.length === 0) throw new Error('Add at least one child profile.');
 
     const check = validateUniquePasswords(
-      input.adultPassword,
-      input.kids.map((k) => ({ name: k.name, password: k.password }))
+      input.adultPassword || 'parent-managed',
+      input.kids.map((k) => ({ name: k.name, password: k.password || `${k.name}-kid` })),
+      { allowBlankAdult: true, allowBlankKids: true }
     );
     if (!check.valid) throw new Error(check.error);
 
-    const { uid, db } = await this.ensureSignedIn();
+    const { uid, email, db } = await this.ensureParentSignedIn();
     const existing = await get(ref(db, `${this.roomPath(cleanId)}/updatedAt`));
     if (existing.exists()) {
-      throw new Error(`Room "${cleanId}" already exists. Choose a different Room ID or join it.`);
+      throw new Error(`Room "${cleanId}" already exists. Choose a different Room ID or open it.`);
     }
 
-    const adultRec = await createPasswordRecord(input.adultPassword);
+    const adultRec = await createPasswordRecord(input.adultPassword || generateId('pw'));
     const kids: RoomData['kids'] = {};
     const kidAuth: RoomAuth['kids'] = {};
     const kidOrder: string[] = [];
@@ -241,7 +314,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
         streakBest: 0,
         badges: {}
       };
-      kidAuth[kidId] = await createPasswordRecord(k.password);
+      kidAuth[kidId] = await createPasswordRecord(k.password || generateId('kpw'));
     }
 
     const nowMs = Date.now();
@@ -271,6 +344,8 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
 
     const doc: RoomDocument = {
       updatedAt: nowMs,
+      ownerUid: uid,
+      parentUids: { [uid]: true },
       auth: {
         adultSalt: adultRec.salt,
         adultHash: adultRec.hash,
@@ -291,10 +366,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
       })
     };
 
-    const payload = {
-      ...stripUndefined(doc),
-      adultUids: { [uid]: adultRec.hash }
-    };
+    const payload = stripUndefined(doc);
 
     await set(ref(db, this.roomPath(cleanId)), payload);
     this.roomId = cleanId;
@@ -302,56 +374,99 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     this.cachedData = doc.data;
     this.cachedAuth = doc.auth;
     await cacheRoomData(cleanId, doc.data);
-    return { mode: 'firebase', roomId: cleanId, role: 'parent', authHash: adultRec.hash };
+    return { mode: 'firebase', roomId: cleanId, role: 'parent', ownerEmail: email };
   }
 
-  async joinRoom(roomId: string, password: string): Promise<SessionState> {
+  async openRoomAsParent(roomId: string): Promise<SessionState> {
     const cleanId = sanitizeRoomId(roomId);
     if (cleanId.length < 3) throw new Error('Enter a valid Room ID.');
-    const { uid, db } = await this.ensureSignedIn();
+    const { email, db } = await this.ensureParentSignedIn();
 
-    const authSnap = await get(ref(db, `${this.roomPath(cleanId)}/auth`));
-    if (!authSnap.exists()) {
-      throw new Error(`Room "${cleanId}" was not found.`);
+    const snap = await get(ref(db, `${this.roomPath(cleanId)}/data`));
+    if (!snap.exists()) {
+      throw new Error(`Room "${cleanId}" was not found or your account does not own it.`);
     }
-    const roomAuth = authSnap.val() as RoomAuth;
+    this.roomId = cleanId;
+    this.role = 'parent';
+    const normalized = normalizeRoomData(snap.val() as Partial<RoomData>);
+    this.cachedData = normalized;
+    await cacheRoomData(cleanId, normalized);
+    return { mode: 'firebase', roomId: cleanId, role: 'parent', ownerEmail: email };
+  }
 
-    const isAdult = await verifyPassword(password, {
-      salt: roomAuth.adultSalt,
-      hash: roomAuth.adultHash
-    });
-    if (isAdult) {
-      await set(ref(db, `${this.roomPath(cleanId)}/adultUids/${uid}`), roomAuth.adultHash);
-      await remove(ref(db, `${this.roomPath(cleanId)}/kidUids/${uid}`)).catch(() => {});
+  async requestKidDeviceAccess(
+    roomId: string,
+    label: string,
+    onApproved: (session: SessionState) => void,
+    onError: (message: string) => void
+  ): Promise<() => void> {
+    const cleanId = sanitizeRoomId(roomId);
+    if (cleanId.length < 3) throw new Error('Enter a valid Room ID.');
+    const cleanLabel = label.trim().slice(0, 60) || 'Kid device';
+
+    const { auth, db } = this.ensureInit();
+    await auth.authStateReady();
+    // Ensure anonymous session for kid device pairing (never overwrites a signed-in parent accidentally)
+    let uid: string;
+    if (auth.currentUser && auth.currentUser.isAnonymous) {
+      uid = auth.currentUser.uid;
+    } else if (auth.currentUser && !auth.currentUser.isAnonymous) {
+      throw new Error('You are signed in as a parent on this browser. Sign out first to pair it as a kid device.');
+    } else {
+      const cred = await signInAnonymously(auth);
+      uid = cred.user.uid;
+    }
+    this.uid = uid;
+    this.authStatus = 'ok';
+
+    // Check if already approved
+    const existing = await get(ref(db, `${this.roomPath(cleanId)}/kidUids/${uid}`));
+    if (existing.exists()) {
+      const val = existing.val() as { kidId: string };
       this.roomId = cleanId;
-      this.role = 'parent';
-      this.cachedAuth = roomAuth;
-      return { mode: 'firebase', roomId: cleanId, role: 'parent', authHash: roomAuth.adultHash };
+      this.role = 'kid';
+      onApproved({ mode: 'firebase', roomId: cleanId, role: 'kid', kidId: val.kidId });
+      return () => {};
     }
 
-    for (const [kidId, rec] of Object.entries(roomAuth.kids ?? {})) {
-      if (await verifyPassword(password, rec)) {
-        await set(ref(db, `${this.roomPath(cleanId)}/kidUids/${uid}`), {
-          kidId,
-          hash: rec.hash
-        });
-        await remove(ref(db, `${this.roomPath(cleanId)}/adultUids/${uid}`)).catch(() => {});
-        this.roomId = cleanId;
-        this.role = 'kid';
-        this.cachedAuth = roomAuth;
-        return { mode: 'firebase', roomId: cleanId, role: 'kid', kidId, authHash: rec.hash };
-      }
-    }
+    // Submit pending pairing request (only writable for own UID)
+    await set(ref(db, `${this.roomPath(cleanId)}/pendingDevices/${uid}`), {
+      label: cleanLabel,
+      createdAt: Date.now()
+    });
 
-    throw new Error('Incorrect password for this room.');
+    const unsub = onValue(
+      ref(db, `${this.roomPath(cleanId)}/kidUids/${uid}`),
+      (snap) => {
+        if (snap.exists()) {
+          const val = snap.val() as { kidId?: string };
+          if (val?.kidId) {
+            this.roomId = cleanId;
+            this.role = 'kid';
+            unsub();
+            onApproved({ mode: 'firebase', roomId: cleanId, role: 'kid', kidId: val.kidId });
+          }
+        }
+      },
+      (err) => onError(err.message)
+    );
+    return unsub;
+  }
+
+  async joinRoom(roomId: string, _password: string): Promise<SessionState> {
+    // Legacy password-based join is disabled in favor of Firebase Auth (parents)
+    // and parent-approved device pairing (kids) to prevent hash-copy bypasses.
+    return this.openRoomAsParent(roomId);
   }
 
   async lockRoom(): Promise<void> {
-    if (!this.roomId || !this.uid || !this.db) return;
+    if (!this.roomId || !this.uid || !this.db) {
+      this.roomId = '';
+      this.cachedData = null;
+      return;
+    }
     try {
-      if (this.role === 'parent') {
-        await remove(ref(this.db, `${this.roomPath()}/adultUids/${this.uid}`));
-      } else {
+      if (this.role === 'kid') {
         await remove(ref(this.db, `${this.roomPath()}/kidUids/${this.uid}`));
       }
     } catch {
@@ -359,6 +474,69 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     }
     this.roomId = '';
     this.cachedData = null;
+  }
+
+  subscribeDevices(
+    onUpdate: (pending: PendingDevice[], approved: ApprovedKidDevice[]) => void
+  ): () => void {
+    let pending: PendingDevice[] = [];
+    let approved: ApprovedKidDevice[] = [];
+    const unsubs: Unsubscribe[] = [];
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const { db } = await this.ensureParentSignedIn();
+        if (cancelled) return;
+        unsubs.push(
+          onValue(ref(db, `${this.roomPath()}/pendingDevices`), (snap) => {
+            const raw = (snap.val() as Record<string, { label: string; createdAt: number }>) ?? {};
+            pending = Object.entries(raw)
+              .map(([uid, v]) => ({ uid, label: v.label, createdAt: v.createdAt }))
+              .sort((a, b) => b.createdAt - a.createdAt);
+            onUpdate(pending, approved);
+          })
+        );
+        unsubs.push(
+          onValue(ref(db, `${this.roomPath()}/kidUids`), (snap) => {
+            const raw =
+              (snap.val() as Record<string, { kidId: string; label?: string; approvedAt?: number }>) ?? {};
+            approved = Object.entries(raw).map(([uid, v]) => ({
+              uid,
+              kidId: v.kidId,
+              label: v.label,
+              approvedAt: v.approvedAt
+            }));
+            onUpdate(pending, approved);
+          })
+        );
+      } catch {
+        // Not signed in as parent
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const u of unsubs) u();
+    };
+  }
+
+  async approvePendingDevice(uid: string, kidId: string, label: string): Promise<void> {
+    const { db } = await this.ensureParentSignedIn();
+    await update(ref(db, this.roomPath()), {
+      [`kidUids/${uid}`]: { kidId, label: label.slice(0, 60), approvedAt: Date.now() },
+      [`pendingDevices/${uid}`]: null
+    });
+  }
+
+  async rejectPendingDevice(uid: string): Promise<void> {
+    const { db } = await this.ensureParentSignedIn();
+    await remove(ref(db, `${this.roomPath()}/pendingDevices/${uid}`));
+  }
+
+  async revokeKidDevice(uid: string): Promise<void> {
+    const { db } = await this.ensureParentSignedIn();
+    await remove(ref(db, `${this.roomPath()}/kidUids/${uid}`));
   }
 
   subscribeRoom(
@@ -501,7 +679,6 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
       updates['auth/adultSalt'] = rec.salt;
       updates['auth/adultHash'] = rec.hash;
       updates['auth/adultKdf'] = 'pbkdf2';
-      if (this.uid) updates[`adultUids/${this.uid}`] = rec.hash;
     }
     if (input.kidPasswords) {
       for (const [kidId, pw] of Object.entries(input.kidPasswords)) {
