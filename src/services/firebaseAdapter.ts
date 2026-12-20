@@ -86,6 +86,15 @@ import {
 
 const MAX_SNAPSHOTS = 10;
 
+function isPermissionDeniedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  return /permission[_ -]?denied/i.test(msg) || /permission[_ -]?denied/i.test(code);
+}
+
 export class FirebaseRoomAdapter implements RoomDataAdapter {
   readonly mode = 'firebase' as const;
   private app: FirebaseApp | null = null;
@@ -292,9 +301,13 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     if (!check.valid) throw new Error(check.error);
 
     const { uid, email, db } = await this.ensureParentSignedIn();
-    const existing = await get(ref(db, `${this.roomPath(cleanId)}/updatedAt`));
-    if (existing.exists()) {
-      throw new Error(`Room "${cleanId}" already exists. Choose a different Room ID or open it.`);
+    try {
+      const existing = await get(ref(db, `${this.roomPath(cleanId)}/updatedAt`));
+      if (existing.exists()) {
+        throw new Error(`Room "${cleanId}" already exists. Choose a different Room ID or open it.`);
+      }
+    } catch (err) {
+      if (!isPermissionDeniedError(err)) throw err;
     }
 
     const adultRec = await createPasswordRecord(input.adultPassword || generateId('pw'));
@@ -368,7 +381,16 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
 
     const payload = stripUndefined(doc);
 
-    await set(ref(db, this.roomPath(cleanId)), payload);
+    try {
+      await set(ref(db, this.roomPath(cleanId)), payload);
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        throw new Error(
+          `Permission denied creating room "${cleanId}". That Room ID may already belong to another family, or the latest database.rules.json has not been published to Firebase Realtime Database yet.`
+        );
+      }
+      throw err;
+    }
     this.roomId = cleanId;
     this.role = 'parent';
     this.cachedData = doc.data;
@@ -382,7 +404,17 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     if (cleanId.length < 3) throw new Error('Enter a valid Room ID.');
     const { email, db } = await this.ensureParentSignedIn();
 
-    const snap = await get(ref(db, `${this.roomPath(cleanId)}/data`));
+    let snap;
+    try {
+      snap = await get(ref(db, `${this.roomPath(cleanId)}/data`));
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        throw new Error(
+          `Room "${cleanId}" was not found or your account does not have parent access to it.`
+        );
+      }
+      throw err;
+    }
     if (!snap.exists()) {
       throw new Error(`Room "${cleanId}" was not found or your account does not own it.`);
     }
@@ -429,11 +461,14 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
       return () => {};
     }
 
-    // Submit pending pairing request (only writable for own UID)
-    await set(ref(db, `${this.roomPath(cleanId)}/pendingDevices/${uid}`), {
-      label: cleanLabel,
-      createdAt: Date.now()
-    });
+    // Submit pending pairing request (only writable for own UID when not already created)
+    const pendingSnap = await get(ref(db, `${this.roomPath(cleanId)}/pendingDevices/${uid}`));
+    if (!pendingSnap.exists()) {
+      await set(ref(db, `${this.roomPath(cleanId)}/pendingDevices/${uid}`), {
+        label: cleanLabel,
+        createdAt: Date.now()
+      });
+    }
 
     const unsub = onValue(
       ref(db, `${this.roomPath(cleanId)}/kidUids/${uid}`),
