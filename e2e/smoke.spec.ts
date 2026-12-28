@@ -58,4 +58,34 @@ test.describe('Dadbucks mobile E2E smoke suite', () => {
     }
     await expect(page.getByText('Family Treasury')).toBeVisible();
   });
+
+  test('Phase 2A: Economy Health panel, Named Big Goal pricer, and Chore cloning', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Try Interactive Demo/i }).click();
+
+    // Open Central Bank Economy Health panel
+    await page.getByRole('button', { name: /Economy/i }).click();
+    await expect(page.getByText('Central Bank Economy Health')).toBeVisible();
+    await expect(page.getByText(/Guided Habit Graduation Assistant/i)).toBeVisible();
+
+    // Switch to Maya and test Named Big Goal pricer ($50 -> 500 DB at 10 DB/$1)
+    await page.locator('.demo-bar').getByRole('button', { name: /Maya/i }).click();
+    await page.getByRole('button', { name: /Edit Goal|Custom Goal/i }).click();
+    await page.getByPlaceholder('e.g. 50').fill('50');
+    await expect(page.getByText(/10 DB\/\$1 → 500 DB/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+
+    // Switch back to Parent -> Chores -> Clone a chore
+    await page.locator('.demo-bar').getByRole('button', { name: 'Parent' }).click();
+    await page.locator('.app-nav').getByRole('button', { name: /Chores/i }).click();
+    await page.getByRole('button', { name: /Clone /i }).first().click();
+    await expect(page.getByRole('dialog', { name: 'New chore' })).toBeVisible();
+    await expect(page.getByPlaceholder(/Empty Dishwasher/i)).toHaveValue(/\(Copy\)/);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    // Verify Phase 2B Quiet Hours & Push settings exist in Room Settings
+    await page.getByRole('button', { name: 'Open room settings' }).click();
+    await expect(page.getByText(/Background Push & Quiet Hours/i)).toBeVisible();
+    await expect(page.getByText(/Mute background Web Push during Quiet Hours/i)).toBeVisible();
+  });
 });

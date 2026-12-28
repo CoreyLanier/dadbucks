@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:rules": "node tests/rules/database.rules.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

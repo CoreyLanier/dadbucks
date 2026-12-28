@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { zonedDateTimeToUtcMs } from './chores';
 import {
+  buildApproveKidGoalMutation,
   buildBatchApproveClaimsMutation,
   buildCancelPendingKidRequestMutation,
   buildCancelPendingRedemptionMutation,
   buildClaimBountyMutation,
+  buildClaimFamilyQuestMutation,
   buildCreateKidRequestMutation,
+  buildFulfillNamedGoalMutation,
   buildRequestRedemptionMutation,
   buildResolveChoreClaimMutation,
+  buildSetFamilyQuestMutation,
+  buildSetKidGoalMutation,
   buildSetStreakPauseMutation,
   buildSubmitChoreMutation,
   buildUndoPendingChoreClaimMutation,
@@ -312,5 +317,139 @@ describe('shared mutations engine', () => {
     );
     expect(handoff.nextData.settings.parentHandoffUpdatedBy).toBe('Dad');
     expect(handoff.rtdbUpdates['data/settings/parentHandoffUpdatedBy']).toBe('Dad');
+  });
+
+  it('enforces IOU debt cap guardrail (ECON-04)', () => {
+    const room = makeRoom({
+      settings: defaultSettings({ timeZone: tz, maxIouDebtDb: 20 }),
+      ledger: {
+        iou1: {
+          id: 'iou1',
+          kidId: 'maya',
+          type: 'iou_advance',
+          amountDb: 12,
+          note: 'Earlier advance',
+          createdAt: Date.UTC(2026, 5, 9, 12),
+          createdBy: 'parent'
+        }
+      }
+    });
+
+    // 12 owed + 10 requested = 22 > 20 cap -> throws
+    expect(() =>
+      buildCreateKidRequestMutation(room, {
+        type: 'iou',
+        fromKidId: 'maya',
+        amountDb: 10,
+        note: 'Need more'
+      })
+    ).toThrow(/IOU limit is 20 DB/i);
+
+    // 12 owed + 8 requested = 20 <= 20 cap -> succeeds
+    const ok = buildCreateKidRequestMutation(room, {
+      type: 'iou',
+      fromKidId: 'maya',
+      amountDb: 8,
+      note: 'Exactly at cap'
+    });
+    expect(Object.keys(ok.nextData.requests)).toHaveLength(1);
+  });
+
+  it('approves and fulfills a Named Big Goal with Parent Savings Match (ECON-01 / GAME-02)', () => {
+    const room = makeRoom({
+      ledger: {
+        big: {
+          id: 'big',
+          kidId: 'maya',
+          type: 'chore_earned',
+          amountDb: 250,
+          note: 'Saved up',
+          createdAt: Date.UTC(2026, 5, 10, 12),
+          createdBy: 'parent'
+        }
+      }
+    });
+
+    // Kid sets goal ($25 at 12 DB/$1 = 300 DB) — omits parent-only fields in RTDB update
+    const setPlan = buildSetKidGoalMutation(room, 'maya', {
+      customGoal: {
+        title: 'LEGO Set ($25)',
+        icon: '🧱',
+        targetDb: 300,
+        retailPriceUsd: 25,
+        rateDbPerUsd: 12,
+        parentApproved: true // must be stripped on kid write
+      }
+    });
+    expect(setPlan.nextData.kids.maya.customGoal?.parentApproved).toBeUndefined();
+
+    // Parent approves with 20% Savings Match (kid saves 240 DB, parent matches 60 DB)
+    const approvePlan = buildApproveKidGoalMutation(
+      setPlan.nextData,
+      'maya',
+      { parentMatchPct: 20 },
+      Date.UTC(2026, 5, 11, 12),
+      { label: 'Dad' }
+    );
+    expect(approvePlan.nextData.kids.maya.customGoal?.parentApproved).toBe(true);
+    expect(approvePlan.nextData.kids.maya.customGoal?.parentMatchPct).toBe(20);
+
+    // Fulfill goal -> writes +60 DB bonus & -300 DB custom_spend, clears goal, unlocks goal_crusher
+    const fulfillPlan = buildFulfillNamedGoalMutation(
+      approvePlan.nextData,
+      'maya',
+      Date.UTC(2026, 5, 12, 12),
+      { label: 'Dad' }
+    );
+    expect(fulfillPlan.result.matchDb).toBe(60);
+    expect(fulfillPlan.result.kidShareDb).toBe(240);
+    expect(fulfillPlan.result.newBadges).toContain('goal_crusher');
+    expect(fulfillPlan.nextData.kids.maya.customGoal).toBeUndefined();
+  });
+
+  it('sets and claims a Weekly Co-Op Family Quest (GAME-03)', () => {
+    const now = Date.UTC(2026, 5, 10, 15, 0, 0);
+    const room = makeRoom({
+      ledger: {
+        l1: {
+          id: 'l1',
+          kidId: 'maya',
+          type: 'chore_earned',
+          amountDb: 20,
+          note: 'Done',
+          createdAt: now,
+          createdBy: 'parent'
+        },
+        l2: {
+          id: 'l2',
+          kidId: 'leo',
+          type: 'chore_earned',
+          amountDb: 10,
+          note: 'Done',
+          createdAt: now,
+          createdBy: 'parent'
+        }
+      }
+    });
+
+    const started = buildSetFamilyQuestMutation(
+      room,
+      {
+        title: '2 Chores Together',
+        icon: '🍕',
+        metric: 'chores_completed',
+        targetCount: 2,
+        rewardLabel: 'Pizza Night',
+        bonusDbPerKid: 5
+      },
+      now
+    );
+
+    const claimed = buildClaimFamilyQuestMutation(started.nextData, now + 1000, { label: 'Mom' });
+    expect(claimed.result.bonusDbPerKid).toBe(5);
+    expect(claimed.result.rewardedKids).toBe(2);
+    expect(claimed.nextData.kids.maya.badges.coop_champion).toBeDefined();
+    expect(claimed.nextData.kids.leo.badges.coop_champion).toBeDefined();
+    expect(claimed.nextData.familyQuest?.claimedAt).toBeDefined();
   });
 });

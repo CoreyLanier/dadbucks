@@ -6,27 +6,32 @@ import {
 import {
   getChoreClaimId,
   getChorePeriodKey,
-  getRoomDateKey
+  getRoomDateKey,
+  getRoomWeekKey
 } from '../engine/chores';
 import {
   buildAddKidMutation,
   buildAddManualLedgerEntryMutation,
+  buildApproveKidGoalMutation,
   buildArchiveChoreMutation,
   buildBatchApproveClaimsMutation,
   buildCancelPendingKidRequestMutation,
   buildCancelPendingRedemptionMutation,
   buildClaimBountyMutation,
+  buildClaimFamilyQuestMutation,
   buildCreateKidRequestMutation,
   buildDeleteChoreMutation,
   buildDeleteLedgerEntryMutation,
   buildDeleteRewardMutation,
   buildEditLedgerEntryMutation,
+  buildFulfillNamedGoalMutation,
   buildParentDirectCompleteChoreMutation,
   buildRemoveKidMutation,
   buildRequestRedemptionMutation,
   buildResolveChoreClaimMutation,
   buildResolveKidRequestMutation,
   buildResolveRedemptionMutation,
+  buildSetFamilyQuestMutation,
   buildSetKidGoalMutation,
   buildSetStreakPauseMutation,
   buildSubmitChoreMutation,
@@ -36,8 +41,11 @@ import {
   buildUpdateSettingsMutation,
   buildUpsertChoreMutation,
   buildUpsertRewardMutation,
-  type MutationPlan
+  type FamilyQuestInput,
+  type MutationPlan,
+  type PhotoProofPayload
 } from '../engine/mutations';
+import { PHOTO_PROOF_RETENTION_MS } from '../utils/imageCompress';
 import {
   defaultSettings,
   generateId,
@@ -192,6 +200,17 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
       }
     },
     requests: {},
+    familyQuest: {
+      id: 'quest_seed_1',
+      weekKey: getRoomWeekKey(nowMs, tz),
+      title: '12 Family Chores Together',
+      icon: '🍕',
+      metric: 'chores_completed',
+      targetCount: 12,
+      rewardLabel: 'Family Pizza & Movie Night',
+      bonusDbPerKid: 5,
+      createdAt: nowMs - dayMs
+    },
     ledger: {
       tx_seed_1: {
         id: 'tx_seed_1',
@@ -474,7 +493,8 @@ export class LocalDemoAdapter implements RoomDataAdapter {
     choreId: string,
     kidId: string,
     kidNote?: string,
-    completedSteps?: boolean[]
+    completedSteps?: boolean[],
+    photoProof?: PhotoProofPayload
   ): Promise<{
     autoApproved: boolean;
     awardedDb?: number;
@@ -483,8 +503,28 @@ export class LocalDemoAdapter implements RoomDataAdapter {
     shieldEarned?: boolean;
   }> {
     return this.commitPlan(
-      buildSubmitChoreMutation(this.doc.data, choreId, kidId, kidNote, completedSteps)
+      buildSubmitChoreMutation(
+        this.doc.data,
+        choreId,
+        kidId,
+        kidNote,
+        completedSteps,
+        Date.now(),
+        photoProof
+      )
     );
+  }
+
+  async uploadChoreProofPhoto(
+    _choreId: string,
+    _kidId: string,
+    _blob: Blob,
+    dataUrl: string
+  ): Promise<PhotoProofPayload> {
+    return {
+      photoUrl: dataUrl,
+      photoExpiresAt: Date.now() + PHOTO_PROOF_RETENTION_MS
+    };
   }
 
   async resolveChoreClaim(
@@ -620,6 +660,39 @@ export class LocalDemoAdapter implements RoomDataAdapter {
     input: { activeGoalId?: string | null; customGoal?: CustomGoal | null }
   ): Promise<void> {
     this.commitPlan(buildSetKidGoalMutation(this.doc.data, kidId, input));
+  }
+
+  async approveKidGoal(
+    kidId: string,
+    options: { targetDb?: number; parentMatchPct?: number }
+  ): Promise<void> {
+    this.commitPlan(
+      buildApproveKidGoalMutation(this.doc.data, kidId, options, Date.now(), {
+        label: 'Parent (Demo)'
+      })
+    );
+  }
+
+  async fulfillNamedGoal(
+    kidId: string
+  ): Promise<{ matchDb: number; kidShareDb: number; newBadges: string[] }> {
+    return this.commitPlan(
+      buildFulfillNamedGoalMutation(this.doc.data, kidId, Date.now(), {
+        label: 'Parent (Demo)'
+      })
+    );
+  }
+
+  async setFamilyQuest(quest: FamilyQuestInput | null): Promise<void> {
+    this.commitPlan(buildSetFamilyQuestMutation(this.doc.data, quest));
+  }
+
+  async claimFamilyQuest(): Promise<{ bonusDbPerKid: number; rewardedKids: number }> {
+    return this.commitPlan(
+      buildClaimFamilyQuestMutation(this.doc.data, Date.now(), {
+        label: 'Parent (Demo)'
+      })
+    );
   }
 
   async saveCloudSnapshot(

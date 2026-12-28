@@ -81,6 +81,11 @@
                 "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
                 "icon": { ".validate": "newData.isString() && newData.val().length <= 12" },
                 "targetDb": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100000" },
+                "retailPriceUsd": { ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 10000)" },
+                "rateDbPerUsd": { ".validate": "!newData.exists() || (newData.val() === 10 || newData.val() === 12 || newData.val() === 20)" },
+                "parentApproved": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && newData.isBoolean())" },
+                "parentMatchPct": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && newData.isNumber() && newData.val() >= 0 && newData.val() <= 50)" },
+                "matchAwarded": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && newData.isBoolean())" },
                 "$other": { ".validate": false }
               },
               "streakCurrent": {
@@ -145,7 +150,14 @@
         },
         "fcmTokens": {
           "$uid": {
-            ".write": "auth != null && auth.uid == $uid"
+            ".read": "auth != null && (auth.uid == $uid || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
+            ".write": "auth != null && auth.uid == $uid && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().child('kidUids').child(auth.uid).child('kidId').isString())",
+            "token": { ".validate": "newData.isString() && newData.val().length >= 10 && newData.val().length <= 512" },
+            "role": { ".validate": "newData.val() === 'parent' || newData.val() === 'kid'" },
+            "kidId": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 40)" },
+            "label": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 60)" },
+            "updatedAt": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
           }
         }
       }

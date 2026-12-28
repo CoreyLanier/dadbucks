@@ -26,7 +26,8 @@ export const RECAPTCHA_SITE_KEY = '6LfmH0wuAAAAAMycX6kdvMc4OMU4UXMV1kgUERN6';
  * Only needed if you later wire up a backend push sender for background Web Push;
  * in-app unread badges and live browser notifications work without it.
  */
-export const DEFAULT_FCM_VAPID_KEY = '';
+export const DEFAULT_FCM_VAPID_KEY =
+  'BM_-qpPSa7jWoVq2hO3Z3xdXLiVQGn70F37OtgC3PJE2rlLAoa18_t9xtUUDTkqfJ-YwdnTt6mVzNp7Co_M1hZ8';
 
 export function isFirebaseConfigured(): boolean {
   const apiKey = firebaseConfig.apiKey ?? '';

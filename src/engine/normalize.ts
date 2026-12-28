@@ -1,4 +1,11 @@
-import type { KidUiMode, RoomData, RoomSettings, RoutineSlot } from '../types/dadbucks';
+import type {
+  CustomGoal,
+  FamilyQuest,
+  KidUiMode,
+  RoomData,
+  RoomSettings,
+  RoutineSlot
+} from '../types/dadbucks';
 import { getBrowserTimeZone } from '../data/starterTemplates';
 
 /**
@@ -103,7 +110,84 @@ export function defaultSettings(overrides: Partial<RoomSettings> = {}): RoomSett
   if (typeof merged.parentHandoffUpdatedAt !== 'number' || !Number.isFinite(merged.parentHandoffUpdatedAt)) {
     merged.parentHandoffUpdatedAt = undefined;
   }
+  const rawMaxIou = merged.maxIouDebtDb;
+  if (typeof rawMaxIou === 'number' && Number.isFinite(rawMaxIou)) {
+    merged.maxIouDebtDb = Math.min(500, Math.max(0, Math.round(rawMaxIou)));
+  } else {
+    merged.maxIouDebtDb = 25;
+  }
+  merged.quietHoursEnabled = merged.quietHoursEnabled !== false;
+  const hhmmRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+  merged.quietHoursStart =
+    typeof merged.quietHoursStart === 'string' && hhmmRe.test(merged.quietHoursStart)
+      ? merged.quietHoursStart
+      : '21:00';
+  merged.quietHoursEnd =
+    typeof merged.quietHoursEnd === 'string' && hhmmRe.test(merged.quietHoursEnd)
+      ? merged.quietHoursEnd
+      : '07:00';
+  if (typeof merged.fcmVapidKey === 'string') {
+    merged.fcmVapidKey = merged.fcmVapidKey.trim().slice(0, 200) || undefined;
+  }
   return merged;
+}
+
+function normalizeCustomGoal(raw: unknown): CustomGoal | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const g = raw as Partial<CustomGoal>;
+  const title = typeof g.title === 'string' ? g.title.trim().slice(0, 80) : '';
+  const targetDb = Number(g.targetDb);
+  if (!title || !Number.isFinite(targetDb)) return undefined;
+  const out: CustomGoal = {
+    title,
+    icon: typeof g.icon === 'string' && g.icon.trim() ? g.icon.trim().slice(0, 12) : '🎯',
+    targetDb: Math.max(1, Math.round(targetDb))
+  };
+  if (typeof g.retailPriceUsd === 'number' && Number.isFinite(g.retailPriceUsd) && g.retailPriceUsd > 0) {
+    out.retailPriceUsd = Math.min(10000, Math.round(g.retailPriceUsd * 100) / 100);
+  }
+  if (g.rateDbPerUsd === 10 || g.rateDbPerUsd === 12 || g.rateDbPerUsd === 20) {
+    out.rateDbPerUsd = g.rateDbPerUsd;
+  }
+  if (typeof g.parentApproved === 'boolean') {
+    out.parentApproved = g.parentApproved;
+  }
+  if (typeof g.parentMatchPct === 'number' && Number.isFinite(g.parentMatchPct)) {
+    out.parentMatchPct = Math.min(50, Math.max(0, Math.round(g.parentMatchPct)));
+  }
+  if (typeof g.matchAwarded === 'boolean') {
+    out.matchAwarded = g.matchAwarded;
+  }
+  return out;
+}
+
+function normalizeFamilyQuest(raw: unknown): FamilyQuest | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const q = raw as Partial<FamilyQuest>;
+  const title = typeof q.title === 'string' ? q.title.trim().slice(0, 100) : '';
+  const weekKey = typeof q.weekKey === 'string' ? q.weekKey.trim() : '';
+  const targetCount = Number(q.targetCount);
+  if (!title || !weekKey || !Number.isFinite(targetCount) || targetCount < 1) return undefined;
+  const out: FamilyQuest = {
+    id: typeof q.id === 'string' && q.id.trim() ? q.id.trim() : 'quest_active',
+    weekKey,
+    title,
+    icon: typeof q.icon === 'string' && q.icon.trim() ? q.icon.trim().slice(0, 12) : '🤝',
+    metric: q.metric === 'db_earned' ? 'db_earned' : 'chores_completed',
+    targetCount: Math.max(1, Math.round(targetCount)),
+    rewardLabel: typeof q.rewardLabel === 'string' ? q.rewardLabel.trim().slice(0, 100) : 'Family Celebration',
+    createdAt: typeof q.createdAt === 'number' && Number.isFinite(q.createdAt) ? q.createdAt : Date.now()
+  };
+  if (typeof q.bonusDbPerKid === 'number' && Number.isFinite(q.bonusDbPerKid) && q.bonusDbPerKid > 0) {
+    out.bonusDbPerKid = Math.min(20, Math.round(q.bonusDbPerKid));
+  }
+  if (typeof q.claimedAt === 'number' && Number.isFinite(q.claimedAt)) {
+    out.claimedAt = q.claimedAt;
+  }
+  if (typeof q.claimedByLabel === 'string' && q.claimedByLabel.trim()) {
+    out.claimedByLabel = q.claimedByLabel.trim().slice(0, 60);
+  }
+  return out;
 }
 
 const VALID_ROUTINE_SLOTS = new Set<RoutineSlot>(['morning', 'after_school', 'bedtime']);
@@ -133,6 +217,7 @@ export function normalizeRoomData(raw: Partial<RoomData> | null | undefined): Ro
         ...k,
         id: k.id || id,
         uiMode: normalizeKidUiMode(k.uiMode),
+        customGoal: normalizeCustomGoal(k.customGoal),
         streakCurrent: Number(k.streakCurrent) || 0,
         streakBest: Number(k.streakBest) || 0,
         streakShields: Math.min(2, Math.max(0, Math.round(Number(k.streakShields) || 0))),
@@ -166,6 +251,7 @@ export function normalizeRoomData(raw: Partial<RoomData> | null | undefined): Ro
         onTimeBonusDb: c.onTimeBonusDb ? Math.max(0, Math.round(Number(c.onTimeBonusDb))) : 0,
         latePenaltyDb: c.latePenaltyDb ? Math.max(0, Math.round(Number(c.latePenaltyDb))) : 0,
         autoApprove: Boolean(c.autoApprove),
+        requirePhotoProof: Boolean(c.requirePhotoProof),
         archived: Boolean(c.archived)
       };
     }
@@ -195,7 +281,8 @@ export function normalizeRoomData(raw: Partial<RoomData> | null | undefined): Ro
     rewards,
     redemptions: src.redemptions && typeof src.redemptions === 'object' ? { ...src.redemptions } : {},
     requests: src.requests && typeof src.requests === 'object' ? { ...src.requests } : {},
-    ledger: src.ledger && typeof src.ledger === 'object' ? { ...src.ledger } : {}
+    ledger: src.ledger && typeof src.ledger === 'object' ? { ...src.ledger } : {},
+    familyQuest: normalizeFamilyQuest(src.familyQuest)
   };
 }
 

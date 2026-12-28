@@ -1,4 +1,11 @@
-import type { BadgeId, Chore, CustomGoal, RewardCategory, RewardItem } from '../types/dadbucks';
+import type {
+  BadgeId,
+  Chore,
+  CustomGoal,
+  FamilyQuestMetric,
+  RewardCategory,
+  RewardItem
+} from '../types/dadbucks';
 
 export const AVATAR_PRESETS = [
   '🦊',
@@ -146,25 +153,309 @@ export const REWARD_CATEGORIES: RewardCategoryMeta[] = [
   }
 ];
 
+export type BadgeCategory = 'chores' | 'streaks' | 'economy' | 'teamwork';
+
 export interface BadgeMeta {
   id: BadgeId;
   icon: string;
   name: string;
   hint: string;
+  category: BadgeCategory;
 }
 
 export const BADGE_CATALOG: BadgeMeta[] = [
-  { id: 'first_chore', icon: '🌱', name: 'First Step', hint: 'Complete your first chore' },
-  { id: 'chore_10', icon: '⚡', name: 'Go-Getter', hint: 'Complete 10 chores' },
-  { id: 'chore_50', icon: '👑', name: 'Chore Legend', hint: 'Complete 50 chores' },
-  { id: 'streak_3', icon: '🔥', name: '3-Day Streak', hint: 'Complete chores 3 days in a row' },
-  { id: 'streak_7', icon: '🚀', name: 'Week Warrior', hint: 'Complete chores 7 days in a row' },
-  { id: 'streak_14', icon: '💎', name: 'Unstoppable', hint: 'Complete chores 14 days in a row' },
-  { id: 'early_bird', icon: '⏰', name: 'Early Bird', hint: 'Finish a deadline chore on time' },
-  { id: 'bounty_hunter', icon: '🏴‍☠️', name: 'Bounty Hunter', hint: 'Complete an Up for Grabs bounty' },
-  { id: 'saver_50', icon: '🐷', name: 'Smart Saver', hint: 'Hold a balance of 50 DB or more' },
-  { id: 'saver_100', icon: '🏦', name: 'Dadbucks Vault', hint: 'Hold a balance of 100 DB or more' },
-  { id: 'generous_sibling', icon: '💛', name: 'Team Player', hint: 'Send Dadbucks to a sibling' }
+  // Chores & Habits
+  { id: 'first_chore', icon: '🌱', name: 'First Step', hint: 'Complete your first chore', category: 'chores' },
+  { id: 'chore_10', icon: '⚡', name: 'Go-Getter', hint: 'Complete 10 chores', category: 'chores' },
+  { id: 'chore_25', icon: '💪', name: 'Helping Hand', hint: 'Complete 25 chores', category: 'chores' },
+  { id: 'chore_50', icon: '👑', name: 'Chore Legend', hint: 'Complete 50 chores', category: 'chores' },
+  { id: 'chore_100', icon: '🏆', name: 'Centurion', hint: 'Complete 100 chores', category: 'chores' },
+  { id: 'early_bird', icon: '⏰', name: 'Early Bird', hint: 'Finish a deadline chore on time', category: 'chores' },
+  { id: 'checklist_pro', icon: '📋', name: 'Checklist Pro', hint: 'Finish every step on a chore checklist', category: 'chores' },
+  { id: 'habit_hero', icon: '🌟', name: 'Habit Hero', hint: 'Complete a 0 DB graduated family habit', category: 'chores' },
+  { id: 'bounty_hunter', icon: '🏴‍☠️', name: 'Bounty Hunter', hint: 'Complete an Up for Grabs bounty', category: 'chores' },
+  { id: 'bounty_5', icon: '🗺️', name: 'Ace Hunter', hint: 'Complete 5 Up for Grabs bounties', category: 'chores' },
+  { id: 'weekly_10', icon: '🚀', name: 'Busy Bee', hint: 'Finish 10 chores in a single week', category: 'chores' },
+
+  // Streaks & Shields
+  { id: 'streak_3', icon: '🔥', name: '3-Day Streak', hint: 'Complete chores 3 days in a row', category: 'streaks' },
+  { id: 'streak_7', icon: '🎯', name: 'Week Warrior', hint: 'Complete chores 7 days in a row', category: 'streaks' },
+  { id: 'streak_14', icon: '💎', name: 'Unstoppable', hint: 'Complete chores 14 days in a row', category: 'streaks' },
+  { id: 'streak_30', icon: '🌠', name: 'Streak Master', hint: 'Complete chores 30 days in a row', category: 'streaks' },
+  { id: 'shield_bearer', icon: '🛡️', name: 'Shield Bearer', hint: 'Earn your first Streak Shield', category: 'streaks' },
+
+  // Economy & Saving
+  { id: 'saver_50', icon: '🐷', name: 'Smart Saver', hint: 'Hold a balance of 50 DB or more', category: 'economy' },
+  { id: 'saver_100', icon: '🏦', name: 'Dadbucks Vault', hint: 'Hold a balance of 100 DB or more', category: 'economy' },
+  { id: 'saver_250', icon: '💰', name: 'Big Saver', hint: 'Hold a balance of 250 DB or more', category: 'economy' },
+  { id: 'saver_500', icon: '🏛️', name: 'Mint Tycoon', hint: 'Hold a balance of 500 DB or more', category: 'economy' },
+  { id: 'family_first', icon: '🎉', name: 'Family First', hint: 'Redeem a family outing or treat reward', category: 'economy' },
+  { id: 'goal_crusher', icon: '🎊', name: 'Goal Crusher', hint: 'Complete a parent-approved Named Big Goal', category: 'economy' },
+
+  // Teamwork
+  { id: 'coop_champion', icon: '🤝', name: 'Co-Op Champ', hint: 'Help finish a Weekly Family Quest', category: 'teamwork' },
+  { id: 'generous_sibling', icon: '💛', name: 'Team Player', hint: 'Send Dadbucks to a sibling', category: 'teamwork' }
+];
+
+export interface FamilyQuestPreset {
+  title: string;
+  icon: string;
+  metric: FamilyQuestMetric;
+  targetCount: number;
+  rewardLabel: string;
+  bonusDbPerKid: number;
+}
+
+export const FAMILY_QUEST_PRESETS: FamilyQuestPreset[] = [
+  {
+    title: '20 Family Chores Together',
+    icon: '🍕',
+    metric: 'chores_completed',
+    targetCount: 20,
+    rewardLabel: 'Family Pizza & Movie Night',
+    bonusDbPerKid: 0
+  },
+  {
+    title: 'Mint 100 Combined DB',
+    icon: '🍦',
+    metric: 'db_earned',
+    targetCount: 100,
+    rewardLabel: 'Ice Cream Run (+5 DB bonus)',
+    bonusDbPerKid: 5
+  },
+  {
+    title: '15 Morning & Bedtime Wins',
+    icon: '🎮',
+    metric: 'chores_completed',
+    targetCount: 15,
+    rewardLabel: 'Weekend Game Marathon',
+    bonusDbPerKid: 3
+  }
+];
+
+export interface SeasonalPresetPack {
+  id: 'summer' | 'back_to_school' | 'fall_holiday' | 'winter_snow';
+  label: string;
+  icon: string;
+  description: string;
+  chores: Array<Omit<Chore, 'id' | 'createdAt' | 'archived' | 'assignedKidIds'>>;
+  rewards: Array<Omit<RewardItem, 'id' | 'createdAt' | 'active'>>;
+}
+
+export const SEASONAL_PRESET_PACKS: SeasonalPresetPack[] = [
+  {
+    id: 'summer',
+    label: 'Summer Break',
+    icon: '☀️',
+    description: 'Outdoor helpers, reading sprints, and backyard summer treats.',
+    chores: [
+      {
+        title: 'Water Garden & Porch Sweep',
+        description: 'Water outdoor plants and sweep patio or porch (~15 min).',
+        icon: '🌱',
+        valueDb: 5,
+        assignmentType: 'bounty',
+        scheduleType: 'weekly',
+        deadlineMode: 'none',
+        onTimeBonusDb: 0,
+        latePenaltyDb: 0,
+        autoApprove: false
+      },
+      {
+        title: 'Summer Reading (20 Min)',
+        description: 'Read a book of your choice for 20 minutes.',
+        icon: '📖',
+        valueDb: 2,
+        assignmentType: 'everyone',
+        scheduleType: 'daily',
+        deadlineMode: 'none',
+        onTimeBonusDb: 0,
+        latePenaltyDb: 0,
+        autoApprove: false
+      }
+    ],
+    rewards: [
+      {
+        title: 'Water Balloon or Sprinkler Hour',
+        description: 'Set up sprinklers or water balloons in the yard together.',
+        icon: '💦',
+        costDb: 18,
+        category: 'outings',
+        featured: true,
+        cooldownDays: 7
+      },
+      {
+        title: 'Popsicle or Snow-Cone Run',
+        description: 'Pick up cold summer treats together (~$10–$15).',
+        icon: '🍧',
+        costDb: 22,
+        category: 'treats',
+        featured: true,
+        cooldownDays: 7
+      }
+    ]
+  },
+  {
+    id: 'back_to_school',
+    label: 'Back to School',
+    icon: '🎒',
+    description: 'Smooth weekday prep routines and school-year celebration rewards.',
+    chores: [
+      {
+        title: 'Night-Before School Prep',
+        description: 'Pack backpack, set out clothes, and plug in devices.',
+        checklist: ['Backpack packed', 'Outfit picked', 'Shoes by door'],
+        routineSlot: 'bedtime',
+        icon: '🎒',
+        valueDb: 1,
+        assignmentType: 'everyone',
+        scheduleType: 'custom_days',
+        daysOfWeek: [0, 1, 2, 3, 4],
+        deadlineMode: 'none',
+        onTimeBonusDb: 0,
+        latePenaltyDb: 0,
+        autoApprove: false
+      },
+      {
+        title: 'Lunchbox & Water Bottle Reset',
+        description: 'Empty lunchbox, rinse containers, and put water bottle in sink.',
+        routineSlot: 'after_school',
+        icon: '🥪',
+        valueDb: 1,
+        assignmentType: 'everyone',
+        scheduleType: 'custom_days',
+        daysOfWeek: [1, 2, 3, 4, 5],
+        deadlineMode: 'none',
+        onTimeBonusDb: 0,
+        latePenaltyDb: 0,
+        autoApprove: false
+      }
+    ],
+    rewards: [
+      {
+        title: 'Pick After-School Snack',
+        description: 'Choose the special snack pack or homemade snack for the week.',
+        icon: '🍎',
+        costDb: 15,
+        category: 'treats',
+        featured: true,
+        cooldownDays: 7
+      },
+      {
+        title: 'Bookstore or Craft Supply Trip',
+        description: 'Pick a new book or art supply (~$15–$20) with a parent.',
+        icon: '📚',
+        costDb: 40,
+        category: 'outings',
+        featured: true,
+        cooldownDays: 21
+      }
+    ]
+  },
+  {
+    id: 'fall_holiday',
+    label: 'Fall & Holidays',
+    icon: '🍂',
+    description: 'Leaf raking, hosting prep, and cozy autumn family nights.',
+    chores: [
+      {
+        title: 'Rake Leaves / Porch Cleanup',
+        description: 'Help rake yard leaves or clear front steps (~30 min).',
+        icon: '🍂',
+        valueDb: 9,
+        assignmentType: 'bounty',
+        scheduleType: 'weekly',
+        deadlineMode: 'none',
+        onTimeBonusDb: 0,
+        latePenaltyDb: 0,
+        autoApprove: false
+      },
+      {
+        title: 'Guest-Ready Tidy Sprint',
+        description: 'Clear common area clutter and wipe table before family visits.',
+        icon: '✨',
+        valueDb: 6,
+        assignmentType: 'bounty',
+        scheduleType: 'once',
+        deadlineMode: 'none',
+        onTimeBonusDb: 0,
+        latePenaltyDb: 0,
+        autoApprove: false
+      }
+    ],
+    rewards: [
+      {
+        title: 'Hot Cocoa & Cozy Movie Night',
+        description: 'Make hot cocoa with marshmallows and pick a family movie.',
+        icon: '☕',
+        costDb: 16,
+        category: 'treats',
+        featured: true,
+        cooldownDays: 7
+      },
+      {
+        title: 'Pumpkin Patch or Fall Festival',
+        description: 'Family autumn outing together (~$40–$60).',
+        icon: '🎃',
+        costDb: 65,
+        category: 'outings',
+        featured: true,
+        cooldownDays: 30
+      }
+    ]
+  },
+  {
+    id: 'winter_snow',
+    label: 'Winter & Snow',
+    icon: '❄️',
+    description: 'Indoor organizing projects, snow shoveling, and cozy rewards.',
+    chores: [
+      {
+        title: 'Shovel Steps / Clear Entry Rug',
+        description: 'Help clear outdoor steps or shake out muddy winter mats.',
+        icon: '❄️',
+        valueDb: 8,
+        assignmentType: 'bounty',
+        scheduleType: 'once',
+        deadlineMode: 'none',
+        onTimeBonusDb: 0,
+        latePenaltyDb: 0,
+        autoApprove: false
+      },
+      {
+        title: 'Closet or Game Shelf Organize',
+        description: 'Sort board games, puzzles, or winter gear neatly (~20 min).',
+        icon: '🧩',
+        valueDb: 6,
+        assignmentType: 'bounty',
+        scheduleType: 'once',
+        deadlineMode: 'none',
+        onTimeBonusDb: 0,
+        latePenaltyDb: 0,
+        autoApprove: false
+      }
+    ],
+    rewards: [
+      {
+        title: 'Indoor Blanket Fort & Board Games',
+        description: 'Build a living-room blanket fort for an evening family game night.',
+        icon: '🏕️',
+        costDb: 18,
+        category: 'privileges',
+        featured: true,
+        cooldownDays: 10
+      },
+      {
+        title: 'Bakery & Warm Treats Outing',
+        description: 'Cozy winter morning outing for pastries or hot chocolate.',
+        icon: '🥐',
+        costDb: 28,
+        category: 'treats',
+        featured: true,
+        cooldownDays: 14
+      }
+    ]
+  }
 ];
 
 export type StarterChoreTemplate = Omit<

@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { Award, Clock, Flame, HandCoins, Send, ShieldCheck, Target, Ticket, X } from 'lucide-react';
-import { BADGE_CATALOG } from '../../data/starterTemplates';
+import { BADGE_CATALOG, STARTER_CUSTOM_GOALS } from '../../data/starterTemplates';
 import { computeKidBalances } from '../../engine/balances';
+import { computeGoalMatchBreakdown, priceNamedBigGoal } from '../../engine/economy';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
 import type { RedemptionRequest, RoomData } from '../../types/dadbucks';
 import { useToast } from '../../context/ToastContext';
+import { useEscapeKey } from '../../utils/useEscapeKey';
+import { FamilyQuestCard } from '../shared/FamilyQuestCard';
 
 interface KidHomeViewProps {
   data: RoomData;
@@ -20,7 +23,11 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
   const [goalModal, setGoalModal] = useState(false);
   const [customTitle, setCustomTitle] = useState(kid?.customGoal?.title ?? '');
   const [customIcon, setCustomIcon] = useState(kid?.customGoal?.icon ?? '🎯');
-  const [customTarget, setCustomTarget] = useState(String(kid?.customGoal?.targetDb ?? 50));
+  const [customTarget, setCustomTarget] = useState(String(kid?.customGoal?.targetDb ?? 300));
+  const [customUsd, setCustomUsd] = useState(
+    kid?.customGoal?.retailPriceUsd ? String(kid.customGoal.retailPriceUsd) : ''
+  );
+  const [badgeFilter, setBadgeFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
 
   const [reqModal, setReqModal] = useState<'transfer' | 'iou' | null>(null);
   const [reqToKid, setReqToKid] = useState(
@@ -30,6 +37,20 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
   const [reqNote, setReqNote] = useState('');
   const [activeTicket, setActiveTicket] = useState<RedemptionRequest | null>(null);
 
+  useEscapeKey(() => {
+    if (activeTicket) setActiveTicket(null);
+    else if (reqModal) setReqModal(null);
+    else if (goalModal) setGoalModal(false);
+  });
+
+  const openGoalModal = () => {
+    setCustomTitle(kid?.customGoal?.title ?? '');
+    setCustomIcon(kid?.customGoal?.icon ?? '🎯');
+    setCustomTarget(String(kid?.customGoal?.targetDb ?? 300));
+    setCustomUsd(kid?.customGoal?.retailPriceUsd ? String(kid.customGoal.retailPriceUsd) : '');
+    setGoalModal(true);
+  };
+
   if (!kid) return null;
 
   const isJunior = kid.uiMode === 'junior';
@@ -38,14 +59,34 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
 
   // Active savings goal (either pinned reward or custom goal)
   const pinnedReward = kid.activeGoalId ? data.rewards[kid.activeGoalId] : undefined;
+  const customGoal = !pinnedReward ? kid.customGoal ?? null : null;
+  const customMatch = customGoal ? computeGoalMatchBreakdown(customGoal) : null;
   const activeGoal = pinnedReward
     ? { title: pinnedReward.title, icon: pinnedReward.icon, targetDb: pinnedReward.costDb }
-    : kid.customGoal ?? null;
+    : customGoal ?? null;
 
+  const effectiveGoalTarget = customMatch ? customMatch.kidShareDb : activeGoal?.targetDb ?? 1;
   const goalPct = activeGoal
-    ? Math.min(100, Math.max(0, Math.round((Math.max(0, balances.availableDb) / activeGoal.targetDb) * 100)))
+    ? Math.min(100, Math.max(0, Math.round((Math.max(0, balances.availableDb) / effectiveGoalTarget) * 100)))
     : 0;
-  const goalRemaining = activeGoal ? Math.max(0, activeGoal.targetDb - balances.availableDb) : 0;
+  const goalRemaining = activeGoal ? Math.max(0, effectiveGoalTarget - balances.availableDb) : 0;
+
+  const maxIouDb = Math.max(0, Math.round(data.settings.maxIouDebtDb ?? 25));
+  const pendingIouDb = Object.values(data.requests)
+    .filter((r) => r.type === 'iou' && r.fromKidId === kidId && r.status === 'pending')
+    .reduce((sum, r) => sum + Math.max(0, Math.round(r.amountDb || 0)), 0);
+  const remainingIouHeadroom = Math.max(0, maxIouDb - (balances.outstandingIouDb + pendingIouDb));
+
+  const parsedUsd = parseFloat(customUsd);
+  const goalPricing =
+    Number.isFinite(parsedUsd) && parsedUsd > 0 ? priceNamedBigGoal(parsedUsd) : null;
+
+  const filteredBadges = BADGE_CATALOG.filter((b) => {
+    const unlocked = Boolean(kid.badges?.[b.id]);
+    if (badgeFilter === 'unlocked') return unlocked;
+    if (badgeFilter === 'locked') return !unlocked;
+    return true;
+  });
 
   const approvedTickets = Object.values(data.redemptions).filter(
     (r) => r.kidId === kidId && r.status === 'approved'
@@ -80,14 +121,19 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
       showToast('Enter a goal name.', 'error');
       return;
     }
+    const targetDb = goalPricing
+      ? goalPricing.targetDb
+      : Math.max(1, parseInt(customTarget, 10) || 10);
     await adapter.setKidGoal(kidId, {
       customGoal: {
         title: customTitle.trim(),
         icon: customIcon || '🎯',
-        targetDb: Math.max(1, parseInt(customTarget, 10) || 10)
+        targetDb,
+        retailPriceUsd: goalPricing ? goalPricing.retailPriceUsd : undefined,
+        rateDbPerUsd: goalPricing ? goalPricing.rateDbPerUsd : undefined
       }
     });
-    showToast('Savings goal updated!');
+    showToast('Named Big Goal saved! Ask a parent to approve it.');
     setGoalModal(false);
   };
 
@@ -133,6 +179,11 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
             {balances.heldDb > 0 && (
               <span className="banknote-pill gold db-mono">{formatDb(balances.heldDb)} reserved</span>
             )}
+            {balances.outstandingIouDb > 0 && (
+              <span className="banknote-pill db-mono" style={{ background: 'rgba(244,63,94,0.28)' }}>
+                IOU: {formatDb(balances.outstandingIouDb)}
+              </span>
+            )}
             <span className="banknote-pill gold db-mono">+{formatDb(balances.weeklyEarnedDb)} this week</span>
             <span className="banknote-pill">{balances.weeklyChoresCompleted} chores/wk</span>
           </div>
@@ -150,7 +201,7 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               <Target size={18} color="var(--gold)" aria-hidden="true" /> Savings Goal
             </div>
             <div className="flex gap-2 flex-wrap">
-              <button type="button" className="btn btn-sm" onClick={() => setGoalModal(true)}>
+              <button type="button" className="btn btn-sm" onClick={openGoalModal}>
                 {activeGoal ? 'Edit Goal' : 'Custom Goal'}
               </button>
               <button type="button" className="btn btn-sm btn-primary" onClick={onGoToRewards}>
@@ -160,20 +211,62 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
           </div>
           {activeGoal ? (
             <div>
-              <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
                 <div className="font-bold">
                   {activeGoal.icon} {activeGoal.title}
                 </div>
                 <span className="pill pill-gold db-mono">
-                  {formatDb(Math.max(0, balances.availableDb))} / {formatDb(activeGoal.targetDb)}
+                  {formatDb(Math.max(0, balances.availableDb))} / {formatDb(effectiveGoalTarget)}
                 </span>
               </div>
-              <div className="progress-track">
-                <div className="progress-fill gold" style={{ width: `${goalPct}%` }} />
-              </div>
+              {customGoal && (
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {customGoal.rateDbPerUsd && (
+                    <span className="pill pill-blue db-mono">
+                      {customGoal.rateDbPerUsd} DB/$1
+                    </span>
+                  )}
+                  <span className={`pill ${customGoal.parentApproved ? 'pill-emerald' : 'pill-muted'}`}>
+                    {customGoal.parentApproved ? 'Parent Approved ✓' : 'Waiting Parent Approval'}
+                  </span>
+                  {customMatch && customMatch.hasActiveMatch && (
+                    <span className="pill pill-gold db-mono">
+                      Parent Match: +{formatDb(customMatch.matchDb)} ({customMatch.parentMatchPct}%)
+                    </span>
+                  )}
+                </div>
+              )}
+              {customMatch && customMatch.hasActiveMatch ? (
+                <div className="goal-match-track" title="Gold: your savings · Green: parent match">
+                  <div
+                    className="goal-match-fill-kid"
+                    style={{
+                      width: `${Math.min(100, Math.round((Math.min(Math.max(0, balances.availableDb), customMatch.kidShareDb) / customMatch.targetDb) * 100))}%`
+                    }}
+                  />
+                  <div
+                    className="goal-match-fill-parent"
+                    style={{
+                      width: `${Math.round((customMatch.matchDb / customMatch.targetDb) * 100)}%`
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="progress-track">
+                  <div className="progress-fill gold" style={{ width: `${goalPct}%` }} />
+                </div>
+              )}
               <div className="text-xs text-muted mt-2">
+                {customMatch && customMatch.hasActiveMatch ? (
+                  <>
+                    You save <strong>{formatDb(customMatch.kidShareDb)}</strong> + Parent matches{' '}
+                    <strong>{formatDb(customMatch.matchDb)}</strong> ·{' '}
+                  </>
+                ) : null}
                 {goalRemaining === 0
-                  ? 'You have enough Dadbucks! Tap Browse Rewards to redeem it!'
+                  ? customGoal?.parentApproved
+                    ? 'Goal reached! Ask a parent to fulfill it!'
+                    : 'You have enough Dadbucks! Tap Browse Rewards to redeem it!'
                   : `${formatDb(goalRemaining)} more to go (${goalPct}%)`}
               </div>
             </div>
@@ -257,6 +350,9 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
           </div>
         )}
       </div>
+
+      {/* Weekly Co-Op Family Quest (GAME-03) */}
+      <FamilyQuestCard data={data} role="kid" />
 
       {/* Active Approved Reward Tickets Wallet (KID-04) */}
       {approvedTickets.length > 0 && (
@@ -355,8 +451,26 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
           <p className="section-sub">Unlock medallions by completing chores, streaks &amp; saving!</p>
         </div>
       </div>
+      <div className="badge-filter-row" role="tablist" aria-label="Filter badges">
+        {([
+          ['all', `All (${BADGE_CATALOG.length})`],
+          ['unlocked', `Unlocked (${Object.keys(kid.badges ?? {}).length})`],
+          ['locked', `Locked (${Math.max(0, BADGE_CATALOG.length - Object.keys(kid.badges ?? {}).length)})`]
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={badgeFilter === id}
+            className={`filter-pill ${badgeFilter === id ? 'active' : ''}`}
+            onClick={() => setBadgeFilter(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="medallions-grid">
-        {BADGE_CATALOG.map((b) => {
+        {filteredBadges.map((b) => {
           const unlocked = Boolean(kid.badges?.[b.id]);
           return (
             <div key={b.id} className={`medallion-tile ${unlocked ? 'unlocked' : 'locked'}`}>
@@ -390,6 +504,74 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               </button>
             </div>
             <div className="modal-body">
+              <div className="field">
+                <label>Quick Ideas</label>
+                <div className="flex flex-wrap gap-2">
+                  {STARTER_CUSTOM_GOALS.map((sg) => (
+                    <button
+                      key={sg.title}
+                      type="button"
+                      className="filter-pill"
+                      onClick={() => {
+                        setCustomTitle(sg.title);
+                        setCustomIcon(sg.icon);
+                        setCustomTarget(String(sg.targetDb));
+                        const matchUsd = /\$([0-9]+)/.exec(sg.title);
+                        setCustomUsd(matchUsd ? matchUsd[1] : '');
+                      }}
+                    >
+                      {sg.icon} {sg.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="goal-pricer-box">
+                <div className="font-bold text-xs mb-1">Guided Named Big Goal Pricer</div>
+                <div className="text-xs text-muted mb-2">
+                  Better rates than raw cash (20 DB/$1): <strong>$20–$49 = 12 DB/$1</strong> ·{' '}
+                  <strong>$50+ = 10 DB/$1</strong>
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Store Price in USD (optional — auto-calculates DB)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    placeholder="e.g. 50"
+                    value={customUsd}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomUsd(val);
+                      const num = parseFloat(val);
+                      if (Number.isFinite(num) && num > 0) {
+                        setCustomTarget(String(priceNamedBigGoal(num).targetDb));
+                      }
+                    }}
+                  />
+                </div>
+                {goalPricing && (
+                  <>
+                    <div className="goal-pricer-summary">
+                      <span className="pill pill-gold db-mono">
+                        {goalPricing.rateDbPerUsd} DB/$1 → {formatDb(goalPricing.targetDb)}
+                      </span>
+                      <span className="text-xs text-muted">
+                        ~{goalPricing.estimatedWeeks} wks at 60 DB/wk
+                        {goalPricing.savingsVsCashDb > 0
+                          ? ` · Saves ${goalPricing.savingsVsCashDb} DB vs. raw cash!`
+                          : ''}
+                      </span>
+                    </div>
+                    {goalPricing.warning && (
+                      <div className="text-xs mt-2" style={{ color: 'var(--gold)' }}>
+                        ⚠️ {goalPricing.warning}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
               <div className="form-row-2">
                 <div className="field">
                   <label>Goal Name</label>
@@ -459,6 +641,13 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               </button>
             </div>
             <div className="modal-body">
+              {reqModal === 'iou' && (
+                <div className="hint-box mb-2 text-xs">
+                  IOU Limit: <strong>{formatDb(maxIouDb)}</strong> · Current + pending:{' '}
+                  <strong>{formatDb(balances.outstandingIouDb + pendingIouDb)}</strong> · Available to borrow:{' '}
+                  <strong>{formatDb(remainingIouHeadroom)}</strong>
+                </div>
+              )}
               {reqModal === 'transfer' && (
                 <div className="field">
                   <label>Send To</label>

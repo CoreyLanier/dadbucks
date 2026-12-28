@@ -25,6 +25,9 @@ export interface RoomSettings {
   bannerIcon: string;
   bannerStyle: BannerStyle;
   fcmVapidKey?: string;
+  quietHoursEnabled?: boolean;
+  quietHoursStart?: string; // HH:mm in room time zone (default 21:00)
+  quietHoursEnd?: string; // HH:mm in room time zone (default 07:00)
   streakPauseActive?: boolean;
   streakPauseReason?: string;
   streakPauseStartedDate?: string; // YYYY-MM-DD in room time zone
@@ -33,25 +36,60 @@ export interface RoomSettings {
   parentHandoffNote?: string;
   parentHandoffUpdatedBy?: string;
   parentHandoffUpdatedAt?: number;
+  maxIouDebtDb?: number; // ECON-04 IOU guardrail ceiling (default 25 DB)
 }
 
 export type BadgeId =
   | 'first_chore'
   | 'chore_10'
+  | 'chore_25'
   | 'chore_50'
+  | 'chore_100'
   | 'streak_3'
   | 'streak_7'
   | 'streak_14'
+  | 'streak_30'
+  | 'shield_bearer'
   | 'early_bird'
+  | 'checklist_pro'
+  | 'habit_hero'
   | 'bounty_hunter'
+  | 'bounty_5'
+  | 'weekly_10'
   | 'saver_50'
   | 'saver_100'
+  | 'saver_250'
+  | 'saver_500'
+  | 'family_first'
+  | 'goal_crusher'
+  | 'coop_champion'
   | 'generous_sibling';
 
 export interface CustomGoal {
   title: string;
   icon: string;
   targetDb: number;
+  retailPriceUsd?: number;
+  rateDbPerUsd?: 10 | 12 | 20;
+  parentApproved?: boolean;
+  parentMatchPct?: number; // 0..50
+  matchAwarded?: boolean;
+}
+
+export type FamilyQuestMetric = 'chores_completed' | 'db_earned';
+
+export interface FamilyQuest {
+  id: string;
+  weekKey: string;
+  title: string;
+  icon: string;
+  metric: FamilyQuestMetric;
+  targetCount: number;
+  rewardLabel: string;
+  bonusDbPerKid?: number;
+  claimedAt?: number;
+  claimedByLabel?: string;
+  createdAt: number;
 }
 
 export interface KidProfile {
@@ -93,6 +131,7 @@ export interface Chore {
   onTimeBonusDb?: number;
   latePenaltyDb?: number;
   autoApprove: boolean;
+  requirePhotoProof?: boolean;
   archived: boolean;
   createdAt: number;
 }
@@ -107,6 +146,10 @@ export interface ChoreClaim {
   status: ChoreClaimStatus;
   kidNote?: string;
   completedSteps?: boolean[];
+  photoUrl?: string;
+  photoStoragePath?: string;
+  photoExpiresAt?: number;
+  photoExpired?: boolean;
   parentFeedback?: string;
   claimedAt?: number;
   submittedAt?: number;
@@ -222,6 +265,8 @@ export interface AlertEvent {
     | 'request_declined'
     | 'badge_unlocked'
     | 'streak_pause'
+    | 'goal_fulfilled'
+    | 'family_quest'
     | 'banner';
   targetRole: 'parent' | 'kid' | 'all';
   kidId?: string;
@@ -251,6 +296,7 @@ export interface RoomData {
   redemptions: Record<string, RedemptionRequest>;
   requests: Record<string, KidRequest>;
   ledger: Record<string, LedgerEntry>;
+  familyQuest?: FamilyQuest;
 }
 
 export interface PendingDevice {
@@ -295,6 +341,14 @@ export interface ParentAccessState {
   approved: ApprovedParent[];
 }
 
+export interface FcmTokenRecord {
+  token: string;
+  role: Role;
+  kidId?: string;
+  label?: string;
+  updatedAt: number;
+}
+
 export interface RoomDocument {
   updatedAt: number;
   ownerUid?: string;
@@ -326,6 +380,7 @@ export interface KidBalances {
   weeklySpentDb: number;
   weeklyChoresCompleted: number;
   totalChoresCompleted: number;
+  outstandingIouDb: number;
 }
 
 export interface RewardEligibility {

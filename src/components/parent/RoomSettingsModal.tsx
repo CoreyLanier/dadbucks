@@ -63,7 +63,12 @@ export function RoomSettingsModal({
   const [leaderboardShowBalances, setLeaderboardShowBalances] = useState(s.leaderboardShowBalances);
   const [enableKidTransfers, setEnableKidTransfers] = useState(s.enableKidTransfers);
   const [enableIouRequests, setEnableIouRequests] = useState(s.enableIouRequests);
+  const [maxIouDebtDb, setMaxIouDebtDb] = useState(String(s.maxIouDebtDb ?? 25));
   const [enableCloudSnapshots, setEnableCloudSnapshots] = useState(s.enableCloudSnapshots);
+  const [quietHoursEnabled, setQuietHoursEnabled] = useState(s.quietHoursEnabled !== false);
+  const [quietHoursStart, setQuietHoursStart] = useState(s.quietHoursStart ?? '21:00');
+  const [quietHoursEnd, setQuietHoursEnd] = useState(s.quietHoursEnd ?? '07:00');
+  const [fcmVapidKey, setFcmVapidKey] = useState(s.fcmVapidKey ?? '');
 
   // Add new kid
   const [newKidName, setNewKidName] = useState('');
@@ -125,7 +130,12 @@ export function RoomSettingsModal({
         leaderboardShowBalances,
         enableKidTransfers,
         enableIouRequests,
-        enableCloudSnapshots
+        maxIouDebtDb: Math.min(500, Math.max(0, parseInt(maxIouDebtDb, 10) || 25)),
+        enableCloudSnapshots,
+        quietHoursEnabled,
+        quietHoursStart,
+        quietHoursEnd,
+        fcmVapidKey: fcmVapidKey.trim() || undefined
       });
       showToast('Room settings saved!');
     } catch (err) {
@@ -358,14 +368,67 @@ export function RoomSettingsModal({
             />
             <span>Allow Parent IOU / borrow requests (require Parent approval)</span>
           </label>
+          {enableIouRequests && (
+            <div className="field" style={{ maxWidth: 240, marginTop: 6 }}>
+              <label>Max IOU Debt Cap (DB)</label>
+              <input
+                type="number"
+                min={0}
+                max={500}
+                step={5}
+                value={maxIouDebtDb}
+                onChange={(e) => setMaxIouDebtDb(e.target.value)}
+              />
+            </div>
+          )}
           <label className="checkbox-row">
             <input
               type="checkbox"
               checked={enableCloudSnapshots}
               onChange={(e) => setEnableCloudSnapshots(e.target.checked)}
             />
-            <span>Enable automatic Cloud Snapshots</span>
+            <span>Enable automatic Cloud Snapshots (daily 3:00 AM on Blaze)</span>
           </label>
+
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-2">Background Push &amp; Quiet Hours (Blaze FCM)</div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={quietHoursEnabled}
+              onChange={(e) => setQuietHoursEnabled(e.target.checked)}
+            />
+            <span>Mute background Web Push during Quiet Hours</span>
+          </label>
+          {quietHoursEnabled && (
+            <div className="form-row-2 mt-2">
+              <div className="field">
+                <label>Quiet Hours Start</label>
+                <input
+                  type="time"
+                  value={quietHoursStart}
+                  onChange={(e) => setQuietHoursStart(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label>Quiet Hours End</label>
+                <input
+                  type="time"
+                  value={quietHoursEnd}
+                  onChange={(e) => setQuietHoursEnd(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+          <div className="field">
+            <label>FCM Web Push VAPID Public Key (optional)</label>
+            <input
+              type="text"
+              placeholder="Paste Firebase Console -> Cloud Messaging Web Push key"
+              value={fcmVapidKey}
+              onChange={(e) => setFcmVapidKey(e.target.value)}
+            />
+          </div>
 
           <button
             type="button"

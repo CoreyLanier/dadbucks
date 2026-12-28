@@ -11,10 +11,12 @@ import type {
   ParentAccessState,
   PendingDevice,
   RewardItem,
+  Role,
   RoomData,
   RoomSettings,
   SessionState
 } from '../types/dadbucks';
+import type { PhotoProofPayload } from '../engine/mutations';
 
 export type SyncStatus = 'live' | 'syncing' | 'offline' | 'demo' | 'error';
 
@@ -74,7 +76,8 @@ export interface RoomDataAdapter {
     choreId: string,
     kidId: string,
     kidNote?: string,
-    completedSteps?: boolean[]
+    completedSteps?: boolean[],
+    photoProof?: PhotoProofPayload
   ): Promise<{
     autoApproved: boolean;
     awardedDb?: number;
@@ -82,6 +85,12 @@ export interface RoomDataAdapter {
     shieldUsed?: boolean;
     shieldEarned?: boolean;
   }>;
+  uploadChoreProofPhoto?(
+    choreId: string,
+    kidId: string,
+    blob: Blob,
+    dataUrl: string
+  ): Promise<PhotoProofPayload>;
   resolveChoreClaim(
     claimId: string,
     action: 'approve' | 'reject',
@@ -129,8 +138,21 @@ export interface RoomDataAdapter {
     parentNote?: string
   ): Promise<void>;
 
-  // Kid Goals
+  // Kid Goals & Family Quests
   setKidGoal(kidId: string, input: { activeGoalId?: string | null; customGoal?: CustomGoal | null }): Promise<void>;
+  approveKidGoal(kidId: string, options: { targetDb?: number; parentMatchPct?: number }): Promise<void>;
+  fulfillNamedGoal(kidId: string): Promise<{ matchDb: number; kidShareDb: number; newBadges: string[] }>;
+  setFamilyQuest(
+    quest: {
+      title: string;
+      icon: string;
+      metric: 'chores_completed' | 'db_earned';
+      targetCount: number;
+      rewardLabel: string;
+      bonusDbPerKid?: number;
+    } | null
+  ): Promise<void>;
+  claimFamilyQuest(): Promise<{ bonusDbPerKid: number; rewardedKids: number }>;
 
   // Snapshots & Backups
   saveCloudSnapshot(label: string, trigger?: CloudSnapshot['trigger']): Promise<CloudSnapshot>;
@@ -138,8 +160,10 @@ export interface RoomDataAdapter {
   exportRoomJson(): Promise<string>;
   importRoomJson(jsonText: string): Promise<void>;
 
-  // Alerts & Diagnostics
+  // Alerts, Background Push (FCM) & Diagnostics
   getDiagnostics(): DiagnosticsInfo;
+  enableBackgroundPush?(vapidKey: string, role: Role, kidId?: string): Promise<string>;
+  disableBackgroundPush?(): Promise<void>;
   syncNow?(): Promise<{ synced: number; failed: Array<{ id: string; error: string }> } | void>;
   listQueuedMutations?(): Promise<
     Array<{ id: string; createdAt: number; summary: string; lastError?: string }>

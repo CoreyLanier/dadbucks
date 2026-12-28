@@ -2,6 +2,7 @@ import { Trophy } from 'lucide-react';
 import { computeLeaderboard } from '../../engine/gamification';
 import { formatDb } from '../../engine/normalize';
 import type { Role, RoomData } from '../../types/dadbucks';
+import { FamilyQuestCard } from './FamilyQuestCard';
 
 interface LeaderboardViewProps {
   data: RoomData;
@@ -33,7 +34,9 @@ export function LeaderboardView({ data, role, currentKidId }: LeaderboardViewPro
       {rows.length === 0 ? (
         <div className="empty-state">Add kids to see the family leaderboard!</div>
       ) : (
-        rows.map((row) => {
+        <>
+        <FamilyQuestCard data={data} role={role} />
+        {rows.map((row) => {
           const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : `#${row.rank}`;
           const isMe = role === 'kid' && row.kidId === currentKidId;
           return (
@@ -71,7 +74,8 @@ export function LeaderboardView({ data, role, currentKidId }: LeaderboardViewPro
               )}
             </div>
           );
-        })
+        })}
+        </>
       )}
     </div>
   );

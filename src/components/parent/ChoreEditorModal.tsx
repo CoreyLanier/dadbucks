@@ -13,7 +13,7 @@ import type {
 
 interface ChoreEditorModalProps {
   data: RoomData;
-  initial?: Chore | null;
+  initial?: (Omit<Chore, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) | null;
   onSave: (chore: Omit<Chore, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) => Promise<void>;
   onClose: () => void;
 }
@@ -46,6 +46,7 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
   const [onTimeBonusDb, setOnTimeBonusDb] = useState(String(initial?.onTimeBonusDb ?? 0));
   const [latePenaltyDb, setLatePenaltyDb] = useState(String(initial?.latePenaltyDb ?? 0));
   const [autoApprove, setAutoApprove] = useState(Boolean(initial?.autoApprove));
+  const [requirePhotoProof, setRequirePhotoProof] = useState(Boolean(initial?.requirePhotoProof));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -117,6 +118,7 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
         latePenaltyDb:
           deadlineMode === 'soft' ? Math.max(0, parseInt(latePenaltyDb, 10) || 0) : 0,
         autoApprove,
+        requirePhotoProof,
         archived: initial?.archived ?? false
       });
       onClose();
@@ -133,11 +135,11 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label={initial ? 'Edit chore' : 'New chore'}
+        aria-label={initial?.id ? 'Edit chore' : 'New chore'}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h3 className="modal-title">{initial ? 'Edit Chore' : 'New Chore'}</h3>
+          <h3 className="modal-title">{initial?.id ? 'Edit Chore' : 'New Chore'}</h3>
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
             <X size={20} />
           </button>
@@ -393,6 +395,16 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
             />
             <span>
               <strong>Auto-Approve</strong> (kids earn DB immediately when they tap “I Did It!”)
+            </span>
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={requirePhotoProof}
+              onChange={(e) => setRequirePhotoProof(e.target.checked)}
+            />
+            <span>
+              <strong>📸 Encourage Photo Proof</strong> (auto-deletes after 14 days to keep storage tiny)
             </span>
           </label>
 

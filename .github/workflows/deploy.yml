@@ -36,8 +36,13 @@ jobs:
       - name: Run tests
         run: npm run test:run
 
-      - name: Validate Firebase Realtime Database rules JSON
-        run: node -e "JSON.parse(require('fs').readFileSync('database.rules.json','utf8'))"
+      - name: Validate Firebase Realtime Database & Storage rules
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('database.rules.json','utf8'))"
+          test -s storage.rules
+
+      - name: Run Firebase RTDB Emulator Rules Test Suite (QA-04)
+        run: npx -y firebase-tools@latest emulators:exec --only database --project dadbucks-app "npm run test:rules"
 
       - name: Build production bundle
         run: npm run build
@@ -79,16 +84,23 @@ jobs:
         with:
           node-version: 22
 
-      - name: Deploy Firebase Realtime Database rules
+      - name: Deploy Firebase Realtime Database & Storage rules (and optional Blaze Functions)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DEPLOY_BLAZE_FUNCTIONS: ${{ vars.DEPLOY_BLAZE_FUNCTIONS }}
         run: |
           if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
-            echo "::notice::Skipping Firebase RTDB rules deploy because FIREBASE_SERVICE_ACCOUNT secret is not configured."
+            echo "::notice::Skipping Firebase deploy because FIREBASE_SERVICE_ACCOUNT secret is not configured."
             exit 0
           fi
           SA_FILE="${RUNNER_TEMP}/firebase-sa.json"
           trap 'rm -f "$SA_FILE"' EXIT
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$SA_FILE"
           chmod 600 "$SA_FILE"
-          GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx -y firebase-tools@latest deploy --only database --project dadbucks-app --non-interactive --force
+          GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx -y firebase-tools@latest deploy --only database,storage --project dadbucks-app --non-interactive --force
+          if [ "$DEPLOY_BLAZE_FUNCTIONS" = "true" ]; then
+            npm --prefix functions ci
+            GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx -y firebase-tools@latest deploy --only functions --project dadbucks-app --non-interactive --force
+          else
+            echo "::notice::Skipping Blaze Cloud Functions deploy (set repo variable DEPLOY_BLAZE_FUNCTIONS=true after upgrading Firebase to Blaze)."
+          fi

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Archive, CheckCircle2, CheckSquare, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
-import { STARTER_CHORES, dayNameShort } from '../../data/starterTemplates';
+import { Archive, CheckCircle2, CheckSquare, Copy, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { SEASONAL_PRESET_PACKS, STARTER_CHORES, dayNameShort } from '../../data/starterTemplates';
 import { evaluateDeadline } from '../../engine/chores';
 import { formatDb } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
@@ -17,7 +17,9 @@ interface ParentChoresViewProps {
 export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
   const { showToast } = useToast();
   const [filter, setFilter] = useState<'active' | 'recurring' | 'bounty' | 'archived'>('active');
-  const [editing, setEditing] = useState<Chore | null | 'new'>(null);
+  const [editing, setEditing] = useState<
+    (Omit<Chore, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) | null | 'new'
+  >(null);
   const [showTemplates, setShowTemplates] = useState(false);
 
   const chores = useMemo(() => {
@@ -47,6 +49,30 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
       archived: false
     });
     showToast(`Added "${tpl.title}"!`);
+  };
+
+  const handleAddSeasonalPack = async (packId: string) => {
+    const pack = SEASONAL_PRESET_PACKS.find((p) => p.id === packId);
+    if (!pack) return;
+    for (const c of pack.chores) {
+      await adapter.upsertChore({
+        ...c,
+        assignedKidIds: c.assignmentType === 'specific' && data.kidOrder[0] ? [data.kidOrder[0]] : [],
+        archived: false
+      });
+    }
+    showToast(`Added ${pack.chores.length} "${pack.label}" chores!`);
+  };
+
+  const handleCloneChore = (chore: Chore) => {
+    const { id: _id, createdAt: _createdAt, ...rest } = chore;
+    void _id;
+    void _createdAt;
+    setEditing({
+      ...rest,
+      title: `${chore.title} (Copy)`,
+      archived: false
+    });
   };
 
   const handleAwardNow = async (chore: Chore, kidId: string) => {
@@ -102,6 +128,47 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
               >
                 {tpl.icon} {tpl.title} (+{tpl.valueDb})
               </button>
+            ))}
+          </div>
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-1">Seasonal Preset Packs</div>
+          <div className="seasonal-pack-grid">
+            {SEASONAL_PRESET_PACKS.map((pack) => (
+              <div key={pack.id} className="seasonal-pack-card">
+                <div className="font-bold text-sm">
+                  {pack.icon} {pack.label}
+                </div>
+                <div className="text-xs text-muted">{pack.description}</div>
+                <div className="flex flex-wrap gap-1">
+                  {pack.chores.map((c) => (
+                    <button
+                      key={c.title}
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        await adapter.upsertChore({
+                          ...c,
+                          assignedKidIds:
+                            c.assignmentType === 'specific' && data.kidOrder[0]
+                              ? [data.kidOrder[0]]
+                              : [],
+                          archived: false
+                        });
+                        showToast(`Added "${c.title}"!`);
+                      }}
+                    >
+                      {c.icon} {c.title} (+{c.valueDb})
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => handleAddSeasonalPack(pack.id)}
+                >
+                  Add Whole Pack ({pack.chores.length})
+                </button>
+              </div>
             ))}
           </div>
         </div>
@@ -180,6 +247,15 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
                   </div>
                 </div>
                 <div className="flex gap-2" style={{ flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Clone chore"
+                    aria-label={`Clone ${chore.title}`}
+                    onClick={() => handleCloneChore(chore)}
+                  >
+                    <Copy size={17} />
+                  </button>
                   <button
                     type="button"
                     className="icon-btn"

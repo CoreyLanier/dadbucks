@@ -1,6 +1,6 @@
-import type { BadgeId, ChoreClaim, KidProfile, RoomData, RoomSettings } from '../types/dadbucks';
+import type { BadgeId, ChoreClaim, FamilyQuest, KidProfile, RoomData, RoomSettings } from '../types/dadbucks';
 import { computeKidBalances } from './balances';
-import { diffDateKeysInDays, getRoomDateKey, shiftDateKey } from './chores';
+import { diffDateKeysInDays, getRoomDateKey, getRoomWeekKey, shiftDateKey } from './chores';
 
 export const MAX_STREAK_SHIELDS = 2;
 export const STREAK_SHIELD_INTERVAL = 7;
@@ -262,6 +262,12 @@ export function computeKidStreakWithClaims(
 export interface BadgeEvalExtras {
   wasOnTime?: boolean;
   wasBounty?: boolean;
+  wasChecklistComplete?: boolean;
+  wasGraduatedHabit?: boolean;
+  shieldEarned?: boolean;
+  redeemedFamilyReward?: boolean;
+  completedNamedGoal?: boolean;
+  completedCoopQuest?: boolean;
   sentTransfer?: boolean;
   streakOverride?: number;
   nowMs?: number;
@@ -286,22 +292,117 @@ export function evaluateNewBadges(
   const balances = computeKidBalances(data, kidId, extras.nowMs, data.settings.timeZone);
   const streak = Math.max(kid.streakCurrent || 0, extras.streakOverride || 0);
 
+  // Chores completed
   if (balances.totalChoresCompleted >= 1) grant('first_chore');
   if (balances.totalChoresCompleted >= 10) grant('chore_10');
+  if (balances.totalChoresCompleted >= 25) grant('chore_25');
   if (balances.totalChoresCompleted >= 50) grant('chore_50');
+  if (balances.totalChoresCompleted >= 100) grant('chore_100');
+  if (balances.weeklyChoresCompleted >= 10) grant('weekly_10');
 
+  // Streaks & shields
   if (streak >= 3) grant('streak_3');
   if (streak >= 7) grant('streak_7');
   if (streak >= 14) grant('streak_14');
+  if (streak >= 30) grant('streak_30');
+  if (
+    extras.shieldEarned ||
+    (kid.streakShields ?? 0) > 0 ||
+    (kid.streakShieldLastMilestone ?? 0) >= 7
+  ) {
+    grant('shield_bearer');
+  }
 
+  // Habits, checklists, deadlines & bounties
   if (extras.wasOnTime) grant('early_bird');
-  if (extras.wasBounty) grant('bounty_hunter');
-  if (extras.sentTransfer) grant('generous_sibling');
+  if (extras.wasChecklistComplete) grant('checklist_pro');
+  if (extras.wasGraduatedHabit) grant('habit_hero');
 
+  let bountyCount = 0;
+  for (const claim of Object.values(data.choreClaims)) {
+    if (claim.kidId !== kidId || claim.status !== 'approved') continue;
+    const ch = data.chores[claim.choreId];
+    if (ch?.assignmentType === 'bounty') {
+      bountyCount += 1;
+    }
+  }
+  if (extras.wasBounty || bountyCount >= 1) grant('bounty_hunter');
+  if (bountyCount >= 5) grant('bounty_5');
+
+  // Savings milestones
   if (balances.ledgerDb >= 50) grant('saver_50');
   if (balances.ledgerDb >= 100) grant('saver_100');
+  if (balances.ledgerDb >= 250) grant('saver_250');
+  if (balances.ledgerDb >= 500) grant('saver_500');
+
+  // Economy, goals & teamwork
+  if (extras.redeemedFamilyReward) grant('family_first');
+  if (extras.completedNamedGoal) grant('goal_crusher');
+  if (extras.completedCoopQuest) grant('coop_champion');
+  if (extras.sentTransfer) grant('generous_sibling');
 
   return newlyEarned;
+}
+
+export interface FamilyQuestProgress {
+  quest: FamilyQuest;
+  currentCount: number;
+  targetCount: number;
+  pct: number;
+  completed: boolean;
+  isCurrentWeek: boolean;
+  perKidContributions: Array<{
+    kidId: string;
+    name: string;
+    avatar: string;
+    color: string;
+    count: number;
+  }>;
+}
+
+/**
+ * Evaluates the Weekly Co-Op Family Quest (`GAME-03`).
+ */
+export function evaluateFamilyQuestProgress(
+  data: RoomData,
+  nowMs = Date.now()
+): FamilyQuestProgress | null {
+  const quest = data.familyQuest;
+  if (!quest) return null;
+
+  const tz = data.settings.timeZone || 'America/Chicago';
+  const currentWeekKey = getRoomWeekKey(nowMs, tz);
+  const isCurrentWeek = quest.weekKey === currentWeekKey;
+  const targetCount = Math.max(1, Math.round(quest.targetCount || 1));
+
+  const perKidContributions = data.kidOrder
+    .map((id) => data.kids[id])
+    .filter((k): k is KidProfile => Boolean(k))
+    .map((kid) => {
+      const balances = computeKidBalances(data, kid.id, nowMs, tz);
+      const count =
+        quest.metric === 'db_earned' ? balances.weeklyEarnedDb : balances.weeklyChoresCompleted;
+      return {
+        kidId: kid.id,
+        name: kid.name,
+        avatar: kid.avatar,
+        color: kid.color,
+        count
+      };
+    });
+
+  const currentCount = perKidContributions.reduce((sum, k) => sum + k.count, 0);
+  const pct = Math.min(100, Math.max(0, Math.round((currentCount / targetCount) * 100)));
+
+  return {
+    quest,
+    currentCount,
+    targetCount,
+    pct,
+    completed: currentCount >= targetCount,
+    isCurrentWeek,
+    perKidContributions
+  };
 }
 
 export interface LeaderboardRow {

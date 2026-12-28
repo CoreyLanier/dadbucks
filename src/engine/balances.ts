@@ -34,6 +34,8 @@ export function computeKidBalances(
   let weeklySpentDb = 0;
   let weeklyChoresCompleted = 0;
   let totalChoresCompleted = 0;
+  let iouAdvanceDb = 0;
+  let iouRepayDb = 0;
   const creditedClaimIds = new Set<string>();
 
   for (const entry of Object.values(data.ledger)) {
@@ -43,6 +45,9 @@ export function computeKidBalances(
 
     if (isCreditType(entry.type)) {
       ledgerDb += amt;
+      if (entry.type === 'iou_advance') {
+        iouAdvanceDb += amt;
+      }
       if (entry.type === 'chore_earned' || entry.type === 'bonus' || entry.type === 'gift') {
         lifetimeEarnedDb += amt;
         if (inThisWeek) weeklyEarnedDb += amt;
@@ -54,6 +59,9 @@ export function computeKidBalances(
       }
     } else {
       ledgerDb -= amt;
+      if (entry.type === 'iou_repay') {
+        iouRepayDb += amt;
+      }
       if (entry.type === 'redemption' || entry.type === 'custom_spend' || entry.type === 'fine') {
         lifetimeSpentDb += amt;
         if (inThisWeek) weeklySpentDb += amt;
@@ -93,7 +101,8 @@ export function computeKidBalances(
     weeklyEarnedDb,
     weeklySpentDb,
     weeklyChoresCompleted,
-    totalChoresCompleted
+    totalChoresCompleted,
+    outstandingIouDb: Math.max(0, iouAdvanceDb - iouRepayDb)
   };
 }
 

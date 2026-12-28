@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { computeKidStreakWithClaims, computeLeaderboard, computeUpdatedStreak, evaluateNewBadges } from './gamification';
-import { zonedDateTimeToUtcMs } from './chores';
+import {
+  computeKidStreakWithClaims,
+  computeLeaderboard,
+  computeUpdatedStreak,
+  evaluateFamilyQuestProgress,
+  evaluateNewBadges
+} from './gamification';
+import { getRoomWeekKey, zonedDateTimeToUtcMs } from './chores';
+import { BADGE_CATALOG } from '../data/starterTemplates';
 import { defaultSettings } from './normalize';
 import type { KidProfile, RoomData } from '../types/dadbucks';
 
@@ -171,5 +178,67 @@ describe('gamification engine', () => {
     expect(capped.streakShields).toBe(2);
     expect(capped.streakShieldLastMilestone).toBe(7);
     expect(capped.shieldEarned).toBeUndefined();
+  });
+
+  it('supports expanded 24-badge catalog and evaluates Family Quest progress', () => {
+    expect(BADGE_CATALOG).toHaveLength(24);
+    const now = Date.UTC(2026, 5, 10, 15, 0, 0);
+    const tz = 'America/Chicago';
+    const data: RoomData = {
+      settings: defaultSettings({ timeZone: tz }),
+      kidOrder: ['maya', 'leo'],
+      kids: {
+        maya: { id: 'maya', name: 'Maya', avatar: '🦊', color: '#10b981', streakCurrent: 30, streakBest: 30, streakShields: 1, badges: {} },
+        leo: { id: 'leo', name: 'Leo', avatar: '🦖', color: '#38bdf8', streakCurrent: 1, streakBest: 1, badges: {} }
+      },
+      chores: {},
+      choreClaims: {},
+      rewards: {},
+      redemptions: {},
+      requests: {},
+      familyQuest: {
+        id: 'q1',
+        weekKey: getRoomWeekKey(now, tz),
+        title: 'Team Cleanup',
+        icon: '🍕',
+        metric: 'chores_completed',
+        targetCount: 2,
+        rewardLabel: 'Pizza Night',
+        createdAt: now
+      },
+      ledger: {
+        l1: { id: 'l1', kidId: 'maya', type: 'chore_earned', amountDb: 500, note: 'Vault', createdAt: now, createdBy: 'parent' },
+        l2: { id: 'l2', kidId: 'leo', type: 'chore_earned', amountDb: 5, note: 'Help', createdAt: now, createdBy: 'parent' }
+      }
+    };
+
+    const newly = evaluateNewBadges(data, 'maya', {
+      wasChecklistComplete: true,
+      wasGraduatedHabit: true,
+      shieldEarned: true,
+      redeemedFamilyReward: true,
+      completedNamedGoal: true,
+      completedCoopQuest: true,
+      nowMs: now
+    });
+    expect(newly).toEqual(
+      expect.arrayContaining([
+        'streak_30',
+        'shield_bearer',
+        'checklist_pro',
+        'habit_hero',
+        'saver_250',
+        'saver_500',
+        'family_first',
+        'goal_crusher',
+        'coop_champion'
+      ])
+    );
+
+    const progress = evaluateFamilyQuestProgress(data, now);
+    expect(progress).not.toBeNull();
+    expect(progress!.currentCount).toBe(2);
+    expect(progress!.completed).toBe(true);
+    expect(progress!.pct).toBe(100);
   });
 });

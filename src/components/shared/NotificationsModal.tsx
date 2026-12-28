@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Bell, Check, ChevronRight, Volume2, Vibrate, X } from 'lucide-react';
+import { Bell, Check, ChevronRight, Moon, Volume2, Vibrate, X } from 'lucide-react';
+import { DEFAULT_FCM_VAPID_KEY } from '../../config/firebase';
 import { formatRelativeTime } from '../../engine/normalize';
-import type { AlertEvent, Role } from '../../types/dadbucks';
+import type { RoomDataAdapter } from '../../services/dataAdapter';
+import { isPushApiSupported } from '../../services/pushService';
+import type { AlertEvent, Role, RoomSettings } from '../../types/dadbucks';
 import {
   getFeedbackPrefs,
   getNotificationPermissionState,
@@ -15,6 +18,8 @@ interface NotificationsModalProps {
   alerts: AlertEvent[];
   role: Role;
   kidId?: string;
+  settings?: RoomSettings;
+  adapter?: RoomDataAdapter;
   previousLastReadAt?: number;
   onSelectAlert?: (alert: AlertEvent) => void;
   onClose: () => void;
@@ -36,6 +41,8 @@ export function NotificationsModal({
   alerts,
   role,
   kidId,
+  settings,
+  adapter,
   previousLastReadAt = 0,
   onSelectAlert,
   onClose
@@ -46,6 +53,26 @@ export function NotificationsModal({
   const [testSent, setTestSent] = useState(false);
   const [filter, setFilter] = useState<AlertFilter>('all');
   const [prefs, setPrefs] = useState(() => getFeedbackPrefs());
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatus, setPushStatus] = useState<string | null>(null);
+
+  const effectiveVapidKey = (settings?.fcmVapidKey || DEFAULT_FCM_VAPID_KEY || '').trim();
+  const canEnablePush = Boolean(adapter?.enableBackgroundPush && isPushApiSupported() && effectiveVapidKey);
+
+  const handleEnableBackgroundPush = async () => {
+    if (!adapter?.enableBackgroundPush || !effectiveVapidKey) return;
+    setPushBusy(true);
+    setPushStatus(null);
+    try {
+      await adapter.enableBackgroundPush(effectiveVapidKey, role, kidId);
+      setPerm(getNotificationPermissionState());
+      setPushStatus('Background Web Push enabled on this device!');
+    } catch (err) {
+      setPushStatus(err instanceof Error ? err.message : 'Could not enable background push');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   useEscapeKey(onClose);
 
@@ -228,7 +255,38 @@ export function NotificationsModal({
               >
                 <Vibrate size={13} aria-hidden="true" /> Haptics {prefs.haptics ? 'On' : 'Off'}
               </button>
+              {settings?.quietHoursEnabled && (
+                <span className="pill pill-muted">
+                  <Moon size={12} aria-hidden="true" /> Quiet {settings.quietHoursStart ?? '21:00'}–{settings.quietHoursEnd ?? '07:00'}
+                </span>
+              )}
             </div>
+
+            {adapter?.enableBackgroundPush && (
+              <div className="mt-3 pt-2" style={{ borderTop: '1px solid var(--border)' }}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="font-bold text-xs">Background Web Push (Blaze FCM)</div>
+                    <div className="text-xs text-muted">
+                      {effectiveVapidKey
+                        ? 'Receive alerts even when Dadbucks is closed (respects Quiet Hours).'
+                        : 'Add your Firebase Cloud Messaging VAPID key in Room Settings to activate.'}
+                    </div>
+                  </div>
+                  {canEnablePush && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={pushBusy}
+                      onClick={handleEnableBackgroundPush}
+                    >
+                      {pushBusy ? 'Registering...' : 'Enable Push'}
+                    </button>
+                  )}
+                </div>
+                {pushStatus && <div className="text-xs text-muted mt-1">{pushStatus}</div>}
+              </div>
+            )}
           </div>
 
           <div className="filter-row mb-3">

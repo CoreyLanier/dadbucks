@@ -4,6 +4,8 @@ import type {
   Chore,
   ChoreClaim,
   CustomGoal,
+  FamilyQuest,
+  FamilyQuestMetric,
   KidProfile,
   KidRequestType,
   KidUiMode,
@@ -18,10 +20,13 @@ import {
   evaluateDeadline,
   getChoreClaimId,
   getChorePeriodKey,
-  getRoomDateKey
+  getRoomDateKey,
+  getRoomWeekKey
 } from './chores';
+import { computeGoalMatchBreakdown, MAX_PARENT_MATCH_PCT } from './economy';
 import {
   computeKidStreakWithClaims,
+  evaluateFamilyQuestProgress,
   evaluateNewBadges,
   getEffectivePausedDates,
   type StreakUpdate
@@ -383,13 +388,20 @@ export interface SubmitChoreResult {
   shieldEarned?: boolean;
 }
 
+export interface PhotoProofPayload {
+  photoUrl: string;
+  photoStoragePath?: string;
+  photoExpiresAt: number;
+}
+
 export function buildSubmitChoreMutation(
   currentData: RoomData,
   choreId: string,
   kidId: string,
   kidNote?: string,
   completedSteps?: boolean[],
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  photoProof?: PhotoProofPayload
 ): MutationPlan<SubmitChoreResult> {
   const nextData = normalizeRoomData(structuredClone(currentData));
   const tz = nextData.settings.timeZone;
@@ -425,6 +437,9 @@ export function buildSubmitChoreMutation(
       status: 'approved',
       kidNote: kidNote?.trim() || undefined,
       completedSteps: sanitizedSteps,
+      photoUrl: photoProof?.photoUrl,
+      photoStoragePath: photoProof?.photoStoragePath,
+      photoExpiresAt: photoProof?.photoExpiresAt,
       submittedAt: nowMs,
       resolvedAt: nowMs,
       awardedDb,
@@ -468,9 +483,16 @@ export function buildSubmitChoreMutation(
       shieldEarned = Boolean(streak.shieldEarned);
       shieldNote = formatShieldNote(streak);
 
+      const wasChecklistComplete =
+        Boolean(sanitizedSteps && sanitizedSteps.length > 0 && sanitizedSteps.every(Boolean));
+      const wasGraduatedHabit = awardedDb === 0 && chore.valueDb === 0;
+
       newBadges = evaluateNewBadges(nextData, kid.id, {
         wasOnTime,
         wasBounty: chore.assignmentType === 'bounty',
+        wasChecklistComplete,
+        wasGraduatedHabit,
+        shieldEarned,
         streakOverride: streak.streakCurrent,
         nowMs
       });
@@ -503,6 +525,9 @@ export function buildSubmitChoreMutation(
     status: 'pending_approval',
     kidNote: kidNote?.trim() || undefined,
     completedSteps: sanitizedSteps,
+    photoUrl: photoProof?.photoUrl,
+    photoStoragePath: photoProof?.photoStoragePath,
+    photoExpiresAt: photoProof?.photoExpiresAt,
     claimedAt: nextData.choreClaims[claimId]?.claimedAt ?? nowMs,
     submittedAt: nowMs,
     wasOnTime
@@ -623,9 +648,17 @@ export function buildResolveChoreClaimMutation(
     applyStreakToKid(kid, streak, rtdbUpdates);
     shieldNote = formatShieldNote(streak);
 
+    const wasChecklistComplete = Boolean(
+      claim.completedSteps && claim.completedSteps.length > 0 && claim.completedSteps.every(Boolean)
+    );
+    const wasGraduatedHabit = awardedDb === 0 && chore?.valueDb === 0;
+
     newBadges = evaluateNewBadges(nextData, kid.id, {
       wasOnTime: claim.wasOnTime,
       wasBounty: chore?.assignmentType === 'bounty',
+      wasChecklistComplete,
+      wasGraduatedHabit,
+      shieldEarned: Boolean(streak.shieldEarned),
       streakOverride: streak.streakCurrent,
       nowMs
     });
@@ -804,6 +837,8 @@ export function buildParentDirectCompleteChoreMutation(
     newBadges = evaluateNewBadges(nextData, kid.id, {
       wasOnTime,
       wasBounty: chore.assignmentType === 'bounty',
+      wasGraduatedHabit: amount === 0 && chore.valueDb === 0,
+      shieldEarned: Boolean(streak.shieldEarned),
       streakOverride: streak.streakCurrent,
       nowMs
     });
@@ -1032,6 +1067,18 @@ export function buildResolveRedemptionMutation(
     rtdbUpdates[`data/ledger/${txId}`] = entry;
   }
 
+  const kid = nextData.kids[red.kidId];
+  if (kid) {
+    const badges = evaluateNewBadges(nextData, kid.id, {
+      redeemedFamilyReward: red.category === 'outings' || red.category === 'treats',
+      nowMs
+    });
+    for (const b of badges) {
+      kid.badges[b] = nowMs;
+      rtdbUpdates[`data/kids/${kid.id}/badges/${b}`] = nowMs;
+    }
+  }
+
   return {
     nextData,
     rtdbUpdates,
@@ -1181,6 +1228,22 @@ export function buildCreateKidRequestMutation(
     const bal = computeKidBalances(nextData, input.fromKidId, nowMs, nextData.settings.timeZone);
     if (bal.availableDb < amount) {
       throw new Error(`Not enough available DB (${bal.availableDb} DB available).`);
+    }
+  } else if (input.type === 'iou') {
+    if (!nextData.settings.enableIouRequests) {
+      throw new Error('IOU requests are currently turned off.');
+    }
+    const maxIou = Math.max(0, Math.round(nextData.settings.maxIouDebtDb ?? 25));
+    const bal = computeKidBalances(nextData, input.fromKidId, nowMs, nextData.settings.timeZone);
+    const pendingIouDb = Object.values(nextData.requests)
+      .filter((r) => r.type === 'iou' && r.fromKidId === input.fromKidId && r.status === 'pending')
+      .reduce((sum, r) => sum + Math.max(0, Math.round(r.amountDb || 0)), 0);
+    const projected = bal.outstandingIouDb + pendingIouDb + amount;
+    if (projected > maxIou) {
+      const remaining = Math.max(0, maxIou - (bal.outstandingIouDb + pendingIouDb));
+      throw new Error(
+        `IOU limit is ${maxIou} DB (current + pending: ${bal.outstandingIouDb + pendingIouDb} DB). You can request up to ${remaining} DB more.`
+      );
     }
   }
   const reqId = generateId('req');
@@ -1383,13 +1446,309 @@ export function buildSetKidGoalMutation(
   }
 
   if (input.customGoal !== undefined) {
-    if (kid) {
-      kid.customGoal = input.customGoal || undefined;
-      if (input.customGoal) kid.activeGoalId = undefined;
+    if (input.customGoal) {
+      const cleanGoal: CustomGoal = {
+        title: input.customGoal.title.trim().slice(0, 80),
+        icon: (input.customGoal.icon || '🎯').trim().slice(0, 12),
+        targetDb: Math.max(1, Math.round(input.customGoal.targetDb))
+      };
+      if (
+        typeof input.customGoal.retailPriceUsd === 'number' &&
+        Number.isFinite(input.customGoal.retailPriceUsd) &&
+        input.customGoal.retailPriceUsd > 0
+      ) {
+        cleanGoal.retailPriceUsd = Math.round(input.customGoal.retailPriceUsd * 100) / 100;
+      }
+      if (
+        input.customGoal.rateDbPerUsd === 10 ||
+        input.customGoal.rateDbPerUsd === 12 ||
+        input.customGoal.rateDbPerUsd === 20
+      ) {
+        cleanGoal.rateDbPerUsd = input.customGoal.rateDbPerUsd;
+      }
+      // Explicitly omit parent-only approval/match fields on kid goal writes so RTDB rules allow it.
+      if (kid) {
+        kid.customGoal = cleanGoal;
+        kid.activeGoalId = undefined;
+      }
+      rtdbUpdates[`data/kids/${kidId}/customGoal`] = cleanGoal;
+      rtdbUpdates[`data/kids/${kidId}/activeGoalId`] = null;
+    } else {
+      if (kid) kid.customGoal = undefined;
+      rtdbUpdates[`data/kids/${kidId}/customGoal`] = null;
     }
-    rtdbUpdates[`data/kids/${kidId}/customGoal`] = input.customGoal || null;
-    if (input.customGoal) rtdbUpdates[`data/kids/${kidId}/activeGoalId`] = null;
   }
 
   return { nextData, rtdbUpdates, result: undefined };
+}
+
+export function buildApproveKidGoalMutation(
+  currentData: RoomData,
+  kidId: string,
+  options: { targetDb?: number; parentMatchPct?: number },
+  nowMs = Date.now(),
+  actor?: ActorInfo
+): MutationPlan<void> {
+  const nextData = normalizeRoomData(structuredClone(currentData));
+  const kid = nextData.kids[kidId];
+  if (!kid || !kid.customGoal) throw new Error('No Named Big Goal found for this child.');
+
+  const nextTarget =
+    options.targetDb !== undefined
+      ? Math.max(1, Math.round(options.targetDb))
+      : kid.customGoal.targetDb;
+  const nextMatchPct = Math.min(
+    MAX_PARENT_MATCH_PCT,
+    Math.max(0, Math.round(options.parentMatchPct ?? kid.customGoal.parentMatchPct ?? 0))
+  );
+
+  const updatedGoal: CustomGoal = {
+    ...kid.customGoal,
+    targetDb: nextTarget,
+    parentApproved: true,
+    parentMatchPct: nextMatchPct
+  };
+  kid.customGoal = updatedGoal;
+
+  return {
+    nextData,
+    rtdbUpdates: {
+      updatedAt: nowMs,
+      [`data/kids/${kidId}/customGoal`]: updatedGoal
+    },
+    alert: {
+      type: 'goal_fulfilled',
+      targetRole: 'kid',
+      kidId,
+      title: `Goal Approved: ${updatedGoal.title}!`,
+      body:
+        nextMatchPct > 0
+          ? `${nextMatchPct}% Parent Savings Match unlocked${actor?.label ? ` by ${actor.label}` : ''}!`
+          : `Locked in at ${nextTarget} DB. Keep saving!`,
+      celebrate: true
+    },
+    result: undefined
+  };
+}
+
+export function buildFulfillNamedGoalMutation(
+  currentData: RoomData,
+  kidId: string,
+  nowMs = Date.now(),
+  actor?: ActorInfo
+): MutationPlan<{ matchDb: number; kidShareDb: number; newBadges: string[] }> {
+  const nextData = normalizeRoomData(structuredClone(currentData));
+  const kid = nextData.kids[kidId];
+  if (!kid || !kid.customGoal) throw new Error('No Named Big Goal found for this child.');
+  if (!kid.customGoal.parentApproved) {
+    throw new Error('Approve this Named Big Goal first before fulfilling.');
+  }
+
+  const goal = kid.customGoal;
+  const breakdown = computeGoalMatchBreakdown(goal);
+  const bal = computeKidBalances(nextData, kidId, nowMs, nextData.settings.timeZone);
+  if (bal.availableDb < breakdown.kidShareDb) {
+    throw new Error(
+      `${kid.name} needs ${breakdown.kidShareDb} DB available (has ${bal.availableDb} DB).`
+    );
+  }
+
+  const rtdbUpdates: Record<string, unknown> = {
+    updatedAt: nowMs,
+    [`data/kids/${kidId}/customGoal`]: null
+  };
+
+  if (breakdown.matchDb > 0) {
+    const matchTxId = generateId('tx');
+    const matchEntry: LedgerEntry = {
+      id: matchTxId,
+      kidId,
+      type: 'bonus',
+      amountDb: breakdown.matchDb,
+      note: `Savings Match (${breakdown.parentMatchPct}%): ${goal.title}`,
+      createdAt: nowMs,
+      createdBy: 'parent',
+      actorUid: actor?.uid,
+      actorLabel: actor?.label
+    };
+    nextData.ledger[matchTxId] = matchEntry;
+    rtdbUpdates[`data/ledger/${matchTxId}`] = matchEntry;
+  }
+
+  const spendTxId = generateId('tx');
+  const spendEntry: LedgerEntry = {
+    id: spendTxId,
+    kidId,
+    type: 'custom_spend',
+    amountDb: breakdown.targetDb,
+    note: `Named Big Goal: ${goal.title}`,
+    createdAt: nowMs + 1,
+    createdBy: 'parent',
+    actorUid: actor?.uid,
+    actorLabel: actor?.label
+  };
+  nextData.ledger[spendTxId] = spendEntry;
+  rtdbUpdates[`data/ledger/${spendTxId}`] = spendEntry;
+
+  kid.customGoal = undefined;
+  const newBadges = evaluateNewBadges(nextData, kidId, {
+    completedNamedGoal: true,
+    nowMs
+  });
+  for (const b of newBadges) {
+    kid.badges[b] = nowMs;
+    rtdbUpdates[`data/kids/${kidId}/badges/${b}`] = nowMs;
+  }
+
+  return {
+    nextData,
+    rtdbUpdates,
+    alert: {
+      type: 'goal_fulfilled',
+      targetRole: 'all',
+      kidId,
+      title: `Goal Crushed: ${goal.title}!`,
+      body:
+        breakdown.matchDb > 0
+          ? `${kid.name} saved ${breakdown.kidShareDb} DB + Parent matched ${breakdown.matchDb} DB!`
+          : `${kid.name} achieved their ${breakdown.targetDb} DB goal!`,
+      celebrate: true
+    },
+    result: { matchDb: breakdown.matchDb, kidShareDb: breakdown.kidShareDb, newBadges }
+  };
+}
+
+export interface FamilyQuestInput {
+  title: string;
+  icon: string;
+  metric: FamilyQuestMetric;
+  targetCount: number;
+  rewardLabel: string;
+  bonusDbPerKid?: number;
+}
+
+export function buildSetFamilyQuestMutation(
+  currentData: RoomData,
+  input: FamilyQuestInput | null,
+  nowMs = Date.now()
+): MutationPlan<void> {
+  const nextData = normalizeRoomData(structuredClone(currentData));
+  if (!input) {
+    nextData.familyQuest = undefined;
+    return {
+      nextData,
+      rtdbUpdates: {
+        updatedAt: nowMs,
+        'data/familyQuest': null
+      },
+      result: undefined
+    };
+  }
+
+  const quest: FamilyQuest = {
+    id: generateId('quest'),
+    weekKey: getRoomWeekKey(nowMs, nextData.settings.timeZone),
+    title: input.title.trim().slice(0, 100) || 'Weekly Family Quest',
+    icon: (input.icon || '🤝').trim().slice(0, 12),
+    metric: input.metric === 'db_earned' ? 'db_earned' : 'chores_completed',
+    targetCount: Math.max(1, Math.round(input.targetCount || 1)),
+    rewardLabel: input.rewardLabel.trim().slice(0, 100) || 'Family Celebration',
+    bonusDbPerKid:
+      input.bonusDbPerKid && input.bonusDbPerKid > 0
+        ? Math.min(20, Math.round(input.bonusDbPerKid))
+        : undefined,
+    createdAt: nowMs
+  };
+  nextData.familyQuest = quest;
+
+  return {
+    nextData,
+    rtdbUpdates: {
+      updatedAt: nowMs,
+      'data/familyQuest': quest
+    },
+    alert: {
+      type: 'family_quest',
+      targetRole: 'all',
+      title: `New Family Quest: ${quest.icon} ${quest.title}`,
+      body: `Work together for: ${quest.rewardLabel}!`
+    },
+    result: undefined
+  };
+}
+
+export function buildClaimFamilyQuestMutation(
+  currentData: RoomData,
+  nowMs = Date.now(),
+  actor?: ActorInfo
+): MutationPlan<{ bonusDbPerKid: number; rewardedKids: number }> {
+  const nextData = normalizeRoomData(structuredClone(currentData));
+  const progress = evaluateFamilyQuestProgress(nextData, nowMs);
+  if (!progress) throw new Error('No active Family Quest.');
+  if (progress.quest.claimedAt) throw new Error('This Family Quest reward was already claimed.');
+  if (!progress.completed) throw new Error('Quest goal has not been reached yet.');
+
+  const bonusDbPerKid = Math.max(0, Math.round(progress.quest.bonusDbPerKid ?? 0));
+  const updatedQuest: FamilyQuest = {
+    ...progress.quest,
+    claimedAt: nowMs,
+    claimedByLabel: actor?.label?.trim().slice(0, 60) || 'Parent'
+  };
+  nextData.familyQuest = updatedQuest;
+
+  const rtdbUpdates: Record<string, unknown> = {
+    updatedAt: nowMs,
+    'data/familyQuest': updatedQuest
+  };
+
+  let rewardedKids = 0;
+  for (const contrib of progress.perKidContributions) {
+    const kid = nextData.kids[contrib.kidId];
+    if (!kid) continue;
+
+    if (bonusDbPerKid > 0) {
+      const txId = generateId('tx');
+      const entry: LedgerEntry = {
+        id: txId,
+        kidId: kid.id,
+        type: 'bonus',
+        amountDb: bonusDbPerKid,
+        note: `Family Quest Bonus: ${updatedQuest.title}`,
+        createdAt: nowMs,
+        createdBy: 'parent',
+        actorUid: actor?.uid,
+        actorLabel: actor?.label
+      };
+      nextData.ledger[txId] = entry;
+      rtdbUpdates[`data/ledger/${txId}`] = entry;
+      rewardedKids += 1;
+    }
+
+    if (contrib.count > 0) {
+      const badges = evaluateNewBadges(nextData, kid.id, {
+        completedCoopQuest: true,
+        nowMs
+      });
+      for (const b of badges) {
+        kid.badges[b] = nowMs;
+        rtdbUpdates[`data/kids/${kid.id}/badges/${b}`] = nowMs;
+      }
+    }
+  }
+
+  return {
+    nextData,
+    rtdbUpdates,
+    alert: {
+      type: 'family_quest',
+      targetRole: 'all',
+      title: `Family Quest Complete! ${updatedQuest.icon}`,
+      body:
+        bonusDbPerKid > 0
+          ? `${updatedQuest.rewardLabel} unlocked + ${bonusDbPerKid} DB bonus each!`
+          : `${updatedQuest.rewardLabel} unlocked!`,
+      celebrate: true
+    },
+    result: { bonusDbPerKid, rewardedKids }
+  };
 }

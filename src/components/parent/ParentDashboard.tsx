@@ -1,12 +1,17 @@
-import { useState } from 'react';
-import { Check, Inbox, Minus, PauseCircle, PlayCircle, Plus, RotateCcw, ShoppingBag, Users, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Camera, Check, Inbox, Minus, PauseCircle, PlayCircle, Plus, RotateCcw, ShoppingBag, Target, Users, X } from 'lucide-react';
 import { computeKidBalances } from '../../engine/balances';
 import { evaluateDeadline } from '../../engine/chores';
+import { computeEconomyHealth, computeGoalMatchBreakdown, MAX_PARENT_MATCH_PCT } from '../../engine/economy';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
 import type { ChoreClaim, KidRequest, LedgerEntryType, RedemptionRequest, RoomData } from '../../types/dadbucks';
 import { useToast } from '../../context/ToastContext';
 import { fireConfetti } from '../../utils/celebrate';
+import { formatPhotoExpiryCountdown } from '../../utils/imageCompress';
+import { useEscapeKey } from '../../utils/useEscapeKey';
+import { FamilyQuestCard } from '../shared/FamilyQuestCard';
+import { EconomyHealthPanel } from './EconomyHealthPanel';
 
 interface ParentDashboardProps {
   data: RoomData;
@@ -40,6 +45,27 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
   const [handoffDraft, setHandoffDraft] = useState(data.settings.parentHandoffNote ?? '');
   const [batchBusy, setBatchBusy] = useState(false);
 
+  // Economy Health panel toggle (ECON-02)
+  const [economyOpen, setEconomyOpen] = useState(false);
+
+  // Named Big Goal approval modal (ECON-01 / GAME-02)
+  const [goalReviewKidId, setGoalReviewKidId] = useState<string | null>(null);
+  const [goalReviewTarget, setGoalReviewTarget] = useState('300');
+  const [goalReviewMatchPct, setGoalReviewMatchPct] = useState('10');
+
+  // Photo Proof Lightbox modal (BLAZE-03)
+  const [lightboxClaim, setLightboxClaim] = useState<ChoreClaim | null>(null);
+
+  useEscapeKey(() => {
+    if (lightboxClaim) setLightboxClaim(null);
+    else if (goalReviewKidId) setGoalReviewKidId(null);
+    else if (pauseModalOpen) setPauseModalOpen(false);
+    else if (reviewClaim) setReviewClaim(null);
+    else if (manualKidId) setManualKidId(null);
+  });
+
+  const economyHealth = useMemo(() => computeEconomyHealth(data), [data]);
+
   const pendingClaims = Object.values(data.choreClaims)
     .filter((c) => c.status === 'pending_approval')
     .sort((a, b) => (a.submittedAt ?? 0) - (b.submittedAt ?? 0));
@@ -71,6 +97,56 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
     (sum, k) => sum + k.balances.weeklyChoresCompleted,
     0
   );
+
+  const pendingGoalKids = kidSummaries.filter(
+    (k) => k.kid.customGoal && !k.kid.customGoal.parentApproved
+  );
+  const readyGoalKids = kidSummaries.filter((k) => {
+    const goal = k.kid.customGoal;
+    if (!goal || !goal.parentApproved) return false;
+    const br = computeGoalMatchBreakdown(goal);
+    return k.balances.availableDb >= br.kidShareDb;
+  });
+
+  const openGoalReview = (kidId: string) => {
+    const g = data.kids[kidId]?.customGoal;
+    if (!g) return;
+    setGoalReviewKidId(kidId);
+    setGoalReviewTarget(String(g.targetDb));
+    setGoalReviewMatchPct(String(g.parentMatchPct ?? 10));
+  };
+
+  const handleApproveGoal = async () => {
+    if (!goalReviewKidId) return;
+    try {
+      await adapter.approveKidGoal(goalReviewKidId, {
+        targetDb: Math.max(1, parseInt(goalReviewTarget, 10) || 1),
+        parentMatchPct: Math.min(
+          MAX_PARENT_MATCH_PCT,
+          Math.max(0, parseInt(goalReviewMatchPct, 10) || 0)
+        )
+      });
+      fireConfetti();
+      showToast('Named Big Goal approved!');
+      setGoalReviewKidId(null);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not approve goal', 'error');
+    }
+  };
+
+  const handleFulfillGoal = async (kidId: string) => {
+    try {
+      const res = await adapter.fulfillNamedGoal(kidId);
+      fireConfetti();
+      showToast(
+        res.matchDb > 0
+          ? `Goal fulfilled! Kid saved ${res.kidShareDb} DB + Parent matched ${res.matchDb} DB!`
+          : `Goal fulfilled! ${res.kidShareDb} DB redeemed.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not fulfill goal', 'error');
+    }
+  };
 
   const openManual = (kidId: string, type: ManualType) => {
     setManualKidId(kidId);
@@ -247,7 +323,34 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
           <span className="kpi-label">Chores / Wk</span>
           <span className="kpi-value">{familyWeeklyChores}</span>
         </div>
+        <button
+          type="button"
+          className="treasury-kpi"
+          onClick={() => setEconomyOpen((v) => !v)}
+          aria-expanded={economyOpen}
+        >
+          <span className="kpi-label">Economy</span>
+          <span
+            className={`kpi-value ${
+              economyHealth.overallStatus === 'warning'
+                ? 'danger'
+                : economyHealth.overallStatus === 'watch'
+                  ? 'warn'
+                  : 'accent'
+            }`}
+          >
+            {economyHealth.overallStatus === 'warning'
+              ? 'Warning'
+              : economyHealth.overallStatus === 'watch'
+                ? 'Watch'
+                : 'Balanced'}
+          </span>
+        </button>
       </div>
+
+      {economyOpen && <EconomyHealthPanel data={data} adapter={adapter} />}
+
+      <FamilyQuestCard data={data} role="parent" adapter={adapter} />
 
       <div className="section-header">
         <div>
@@ -296,6 +399,26 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                     <div className="text-xs text-muted">
                       {kid.streakCurrent}d streak · 🛡️ {kid.streakShields ?? 0}/2 · {b.weeklyChoresCompleted} chores/wk
                     </div>
+                    {b.outstandingIouDb > 0 && (
+                      <div className="mt-1 flex items-center gap-2 flex-wrap">
+                        <span className="pill pill-danger db-mono">
+                          IOU Owed: {formatDb(b.outstandingIouDb)}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                          onClick={() => {
+                            setManualKidId(kidId);
+                            setManualType('iou_repay');
+                            setManualAmt(String(b.outstandingIouDb));
+                            setManualNote('IOU Repayment');
+                          }}
+                        >
+                          Repay IOU
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="kid-balance-col">
@@ -424,10 +547,73 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
         )}
       </div>
 
-      {totalQueue === 0 ? (
+      {totalQueue === 0 && pendingGoalKids.length === 0 && readyGoalKids.length === 0 ? (
         <div className="empty-state">All caught up! Zero pending approvals right now.</div>
       ) : (
         <div className="inbox-panel">
+          {pendingGoalKids.map(({ kidId, kid }) => {
+            const g = kid.customGoal!;
+            return (
+              <div key={`goal-pending-${kidId}`} className="inbox-row kind-request">
+                <div className="row-main">
+                  <div className="row-icon">{g.icon}</div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="row-title">
+                      {kid.avatar} {kid.name} pinned a Named Big Goal: {g.title}
+                    </div>
+                    <div className="row-pills">
+                      <span className="pill pill-gold db-mono">{formatDb(g.targetDb)}</span>
+                      {g.retailPriceUsd && (
+                        <span className="pill pill-muted">${g.retailPriceUsd} ({g.rateDbPerUsd ?? 12} DB/$1)</span>
+                      )}
+                      <span className="pill pill-blue">Needs Parent Approval</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="inbox-row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => openGoalReview(kidId)}
+                  >
+                    <Target size={14} aria-hidden="true" /> Review &amp; Match
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {readyGoalKids.map(({ kidId, kid }) => {
+            const g = kid.customGoal!;
+            const br = computeGoalMatchBreakdown(g);
+            return (
+              <div key={`goal-ready-${kidId}`} className="inbox-row kind-redemption">
+                <div className="row-main">
+                  <div className="row-icon">{g.icon}</div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="row-title">
+                      {kid.avatar} {kid.name} reached goal: {g.title}!
+                    </div>
+                    <div className="row-pills">
+                      <span className="pill pill-emerald db-mono">Kid share: {formatDb(br.kidShareDb)}</span>
+                      {br.matchDb > 0 && (
+                        <span className="pill pill-gold db-mono">Parent match: +{formatDb(br.matchDb)}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="inbox-row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handleFulfillGoal(kidId)}
+                  >
+                    <Check size={14} aria-hidden="true" /> Fulfill Goal
+                  </button>
+                </div>
+              </div>
+            );
+          })}
           {pendingClaims.map((claim) => {
             const chore = data.chores[claim.choreId];
             const kid = data.kids[claim.kidId];
@@ -462,6 +648,19 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                       <span className="pill pill-muted">
                         {formatRelativeTime(claim.submittedAt ?? Date.now())}
                       </span>
+                      {claim.photoUrl && !claim.photoExpired && (
+                        <button
+                          type="button"
+                          className="pill pill-blue"
+                          style={{ cursor: 'pointer', border: 'none' }}
+                          onClick={() => setLightboxClaim(claim)}
+                        >
+                          <Camera size={11} aria-hidden="true" /> View Photo
+                        </button>
+                      )}
+                      {claim.photoExpired && (
+                        <span className="pill pill-muted">Photo expired (14d)</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -795,6 +994,136 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                 onClick={() => handleToggleStreakPause(true, pauseReason)}
               >
                 {pauseBusy ? 'Saving...' : 'Pause Streaks Now'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {goalReviewKidId && data.kids[goalReviewKidId]?.customGoal && (
+        <div className="modal-backdrop" onClick={() => setGoalReviewKidId(null)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Approve named big goal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">
+                🎯 Approve {data.kids[goalReviewKidId].name}’s Named Big Goal
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setGoalReviewKidId(null)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="hint-box mb-3">
+                <strong>
+                  {data.kids[goalReviewKidId].customGoal!.icon}{' '}
+                  {data.kids[goalReviewKidId].customGoal!.title}
+                </strong>
+                {data.kids[goalReviewKidId].customGoal!.retailPriceUsd
+                  ? ` — Retail $${data.kids[goalReviewKidId].customGoal!.retailPriceUsd} (${data.kids[goalReviewKidId].customGoal!.rateDbPerUsd ?? 12} DB/$1)`
+                  : ''}
+              </div>
+              <div className="form-row-2">
+                <div className="field">
+                  <label>Approved Target (DB)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={goalReviewTarget}
+                    onChange={(e) => setGoalReviewTarget(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Parent Savings Match (0–50%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={MAX_PARENT_MATCH_PCT}
+                    step={5}
+                    value={goalReviewMatchPct}
+                    onChange={(e) => setGoalReviewMatchPct(e.target.value)}
+                  />
+                </div>
+              </div>
+              {(() => {
+                const t = Math.max(1, parseInt(goalReviewTarget, 10) || 1);
+                const p = Math.min(50, Math.max(0, parseInt(goalReviewMatchPct, 10) || 0));
+                const m = Math.round(t * (p / 100));
+                const s = Math.max(1, t - m);
+                return (
+                  <div className="text-xs text-muted">
+                    {p > 0
+                      ? `${data.kids[goalReviewKidId].name} saves ${formatDb(s)} + you match ${formatDb(m)} when fulfilled.`
+                      : `${data.kids[goalReviewKidId].name} saves the full ${formatDb(t)}.`}
+                  </div>
+                );
+              })()}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn" onClick={() => setGoalReviewKidId(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleApproveGoal}>
+                Approve Goal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {lightboxClaim && lightboxClaim.photoUrl && (
+        <div className="modal-backdrop" onClick={() => setLightboxClaim(null)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chore photo proof"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">
+                📸 Photo Proof — {data.chores[lightboxClaim.choreId]?.title ?? 'Chore'}
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setLightboxClaim(null)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <img
+                src={lightboxClaim.photoUrl}
+                alt={`Photo proof for ${data.chores[lightboxClaim.choreId]?.title ?? 'chore'}`}
+                className="photo-lightbox-img"
+              />
+              {lightboxClaim.kidNote && (
+                <div className="text-sm mt-2">“{lightboxClaim.kidNote}”</div>
+              )}
+              {lightboxClaim.photoExpiresAt && (
+                <div className="text-xs text-muted mt-2">
+                  {formatPhotoExpiryCountdown(lightboxClaim.photoExpiresAt)}
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={() => setLightboxClaim(null)}
+              >
+                Done
               </button>
             </div>
           </div>

@@ -36,22 +36,26 @@ import { STARTER_CHORES, STARTER_REWARDS } from '../data/starterTemplates';
 import {
   buildAddKidMutation,
   buildAddManualLedgerEntryMutation,
+  buildApproveKidGoalMutation,
   buildArchiveChoreMutation,
   buildBatchApproveClaimsMutation,
   buildCancelPendingKidRequestMutation,
   buildCancelPendingRedemptionMutation,
   buildClaimBountyMutation,
+  buildClaimFamilyQuestMutation,
   buildCreateKidRequestMutation,
   buildDeleteChoreMutation,
   buildDeleteLedgerEntryMutation,
   buildDeleteRewardMutation,
   buildEditLedgerEntryMutation,
+  buildFulfillNamedGoalMutation,
   buildParentDirectCompleteChoreMutation,
   buildRemoveKidMutation,
   buildRequestRedemptionMutation,
   buildResolveChoreClaimMutation,
   buildResolveKidRequestMutation,
   buildResolveRedemptionMutation,
+  buildSetFamilyQuestMutation,
   buildSetKidGoalMutation,
   buildSetStreakPauseMutation,
   buildSubmitChoreMutation,
@@ -61,8 +65,12 @@ import {
   buildUpdateSettingsMutation,
   buildUpsertChoreMutation,
   buildUpsertRewardMutation,
-  type MutationPlan
+  type FamilyQuestInput,
+  type MutationPlan,
+  type PhotoProofPayload
 } from '../engine/mutations';
+import { PHOTO_PROOF_RETENTION_MS } from '../utils/imageCompress';
+import { registerDevicePushToken } from './pushService';
 import {
   defaultSettings,
   generateId,
@@ -1061,7 +1069,8 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     choreId: string,
     kidId: string,
     kidNote?: string,
-    completedSteps?: boolean[]
+    completedSteps?: boolean[],
+    photoProof?: PhotoProofPayload
   ): Promise<{
     autoApproved: boolean;
     awardedDb?: number;
@@ -1070,8 +1079,76 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     shieldEarned?: boolean;
   }> {
     return this.commitPlan(
-      buildSubmitChoreMutation(this.getData(), choreId, kidId, kidNote, completedSteps)
+      buildSubmitChoreMutation(
+        this.getData(),
+        choreId,
+        kidId,
+        kidNote,
+        completedSteps,
+        Date.now(),
+        photoProof
+      )
     );
+  }
+
+  async uploadChoreProofPhoto(
+    choreId: string,
+    kidId: string,
+    blob: Blob,
+    _dataUrl: string
+  ): Promise<PhotoProofPayload> {
+    if (!this.roomId) throw new Error('Room is not connected.');
+    const app = this.app;
+    if (!app) throw new Error('Firebase app is not initialized.');
+    const storageMod = await import('firebase/storage');
+    const storage = storageMod.getStorage(app);
+    const nowMs = Date.now();
+    const expiresAt = nowMs + PHOTO_PROOF_RETENTION_MS;
+    const safeChore = choreId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'chore';
+    const safeKid = kidId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'kid';
+    const path = `rooms/${this.roomId}/proofs/${safeKid}_${safeChore}_${nowMs}.jpg`;
+    const storageRef = storageMod.ref(storage, path);
+    const snap = await storageMod.uploadBytes(storageRef, blob, {
+      contentType: 'image/jpeg',
+      customMetadata: {
+        roomId: this.roomId,
+        kidId: safeKid,
+        expiresAt: String(expiresAt)
+      }
+    });
+    const photoUrl = await storageMod.getDownloadURL(snap.ref);
+    return {
+      photoUrl,
+      photoStoragePath: path,
+      photoExpiresAt: expiresAt
+    };
+  }
+
+  async enableBackgroundPush(
+    vapidKey: string,
+    role: 'parent' | 'kid',
+    kidId?: string
+  ): Promise<string> {
+    if (!this.roomId || !this.app || !this.db || !this.uid) {
+      throw new Error('Sign in and open a Firebase room first.');
+    }
+    const token = await registerDevicePushToken(this.app, vapidKey);
+    const record: Record<string, unknown> = {
+      token,
+      role,
+      updatedAt: Date.now()
+    };
+    if (kidId) record.kidId = kidId;
+    if (role === 'parent' && this.currentParentLabel) {
+      record.label = this.currentParentLabel.slice(0, 60);
+    }
+    await set(ref(this.db, `${this.roomPath()}/fcmTokens/${this.uid}`), record);
+    return token;
+  }
+
+  async disableBackgroundPush(): Promise<void> {
+    if (!this.roomId || !this.db || !this.uid) return;
+    await remove(ref(this.db, `${this.roomPath()}/fcmTokens/${this.uid}`));
   }
 
   async resolveChoreClaim(
@@ -1215,6 +1292,33 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     input: { activeGoalId?: string | null; customGoal?: CustomGoal | null }
   ): Promise<void> {
     await this.commitPlan(buildSetKidGoalMutation(this.getData(), kidId, input));
+  }
+
+  async approveKidGoal(
+    kidId: string,
+    options: { targetDb?: number; parentMatchPct?: number }
+  ): Promise<void> {
+    await this.commitPlan(
+      buildApproveKidGoalMutation(this.getData(), kidId, options, Date.now(), this.currentActor())
+    );
+  }
+
+  async fulfillNamedGoal(
+    kidId: string
+  ): Promise<{ matchDb: number; kidShareDb: number; newBadges: string[] }> {
+    return this.commitPlan(
+      buildFulfillNamedGoalMutation(this.getData(), kidId, Date.now(), this.currentActor())
+    );
+  }
+
+  async setFamilyQuest(quest: FamilyQuestInput | null): Promise<void> {
+    await this.commitPlan(buildSetFamilyQuestMutation(this.getData(), quest));
+  }
+
+  async claimFamilyQuest(): Promise<{ bonusDbPerKid: number; rewardedKids: number }> {
+    return this.commitPlan(
+      buildClaimFamilyQuestMutation(this.getData(), Date.now(), this.currentActor())
+    );
   }
 
   async saveCloudSnapshot(

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Gift, Pencil, Plus, Star, Trash2 } from 'lucide-react';
-import { REWARD_CATEGORIES, STARTER_REWARDS } from '../../data/starterTemplates';
+import { Copy, Gift, Pencil, Plus, Sparkles, Star, Trash2 } from 'lucide-react';
+import { REWARD_CATEGORIES, SEASONAL_PRESET_PACKS, STARTER_REWARDS } from '../../data/starterTemplates';
 import { getRewardUsedCount } from '../../engine/balances';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
@@ -16,7 +16,10 @@ interface ParentRewardsViewProps {
 export function ParentRewardsView({ data, adapter }: ParentRewardsViewProps) {
   const { showToast } = useToast();
   const [subTab, setSubTab] = useState<'catalog' | 'history'>('catalog');
-  const [editing, setEditing] = useState<RewardItem | null | 'new'>(null);
+  const [editing, setEditing] = useState<
+    (Omit<RewardItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) | null | 'new'
+  >(null);
+  const [showSeasonal, setShowSeasonal] = useState(false);
 
   const rewards = Object.values(data.rewards);
   const redemptions = Object.values(data.redemptions).sort((a, b) => b.createdAt - a.createdAt);
@@ -39,6 +42,26 @@ export function ParentRewardsView({ data, adapter }: ParentRewardsViewProps) {
     showToast('Added curated starter rewards!');
   };
 
+  const handleAddSeasonalRewardPack = async (packId: string) => {
+    const pack = SEASONAL_PRESET_PACKS.find((p) => p.id === packId);
+    if (!pack) return;
+    for (const r of pack.rewards) {
+      await adapter.upsertReward({ ...r, active: true });
+    }
+    showToast(`Added ${pack.rewards.length} "${pack.label}" rewards!`);
+  };
+
+  const handleCloneReward = (reward: RewardItem) => {
+    const { id: _id, createdAt: _createdAt, ...rest } = reward;
+    void _id;
+    void _createdAt;
+    setEditing({
+      ...rest,
+      title: `${reward.title} (Copy)`,
+      active: true
+    });
+  };
+
   return (
     <div>
       <div className="section-header">
@@ -53,14 +76,61 @@ export function ParentRewardsView({ data, adapter }: ParentRewardsViewProps) {
             Star preferred experiences so Cash Out stays tucked at the bottom.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => setEditing('new')}
-        >
-          <Plus size={14} /> New Reward
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setShowSeasonal((v) => !v)}
+          >
+            <Sparkles size={14} /> Seasonal Packs
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setEditing('new')}
+          >
+            <Plus size={14} /> New Reward
+          </button>
+        </div>
       </div>
+
+      {showSeasonal && (
+        <div className="card mb-3">
+          <div className="font-bold text-sm mb-1">Seasonal Reward Packs</div>
+          <div className="seasonal-pack-grid">
+            {SEASONAL_PRESET_PACKS.map((pack) => (
+              <div key={pack.id} className="seasonal-pack-card">
+                <div className="font-bold text-sm">
+                  {pack.icon} {pack.label}
+                </div>
+                <div className="text-xs text-muted">{pack.description}</div>
+                <div className="flex flex-wrap gap-1">
+                  {pack.rewards.map((r) => (
+                    <button
+                      key={r.title}
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        await adapter.upsertReward({ ...r, active: true });
+                        showToast(`Added "${r.title}"!`);
+                      }}
+                    >
+                      {r.icon} {r.title} ({r.costDb} DB)
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => handleAddSeasonalRewardPack(pack.id)}
+                >
+                  Add Whole Pack ({pack.rewards.length})
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="seg-tabs">
         <button
@@ -147,6 +217,14 @@ export function ParentRewardsView({ data, adapter }: ParentRewardsViewProps) {
                           >
                             <Star size={13} fill={r.featured ? 'currentColor' : 'none'} />
                             {r.featured ? 'Unstar' : 'Feature'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => handleCloneReward(r)}
+                            title="Clone reward"
+                          >
+                            <Copy size={13} /> Clone
                           </button>
                           <button
                             type="button"

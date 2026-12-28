@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Clock, Flag, Hourglass, Undo2, Volume2, X } from 'lucide-react';
+import { Camera, Check, CheckCircle2, Clock, Flag, Hourglass, Trash2, Undo2, Volume2, X } from 'lucide-react';
 import { getChoresForKid, getZonedParts, type ChoreWithState } from '../../engine/chores';
 import { formatDb } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
 import type { RoomData, RoutineSlot } from '../../types/dadbucks';
 import { useToast } from '../../context/ToastContext';
 import { fireConfetti } from '../../utils/celebrate';
+import { compressProofPhoto, PHOTO_PROOF_RETENTION_DAYS, type CompressedPhotoResult } from '../../utils/imageCompress';
 import { isSpeechSupported, speakText } from '../../utils/speech';
 import { ROUTINE_SLOT_META, RoutineRunnerModal } from './RoutineRunnerModal';
 
@@ -53,6 +54,8 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
   const [nowMs, setNowMs] = useState(Date.now());
   const [submitTarget, setSubmitTarget] = useState<ChoreWithState | null>(null);
   const [note, setNote] = useState('');
+  const [photoDraft, setPhotoDraft] = useState<CompressedPhotoResult | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean[]>>({});
   const [activeRoutine, setActiveRoutine] = useState<RoutineSlot | null>(null);
@@ -135,12 +138,34 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
     }
   };
 
+  const handlePhotoPick = async (file: File | null) => {
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      const compressed = await compressProofPhoto(file);
+      setPhotoDraft(compressed);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not process photo', 'error');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!submitTarget) return;
     const steps = submitTarget.chore.checklist?.length ? getStepsForItem(submitTarget) : undefined;
     setBusy(true);
     try {
-      const res = await adapter.submitChore(submitTarget.chore.id, kidId, note, steps);
+      let photoProof;
+      if (photoDraft && adapter.uploadChoreProofPhoto) {
+        photoProof = await adapter.uploadChoreProofPhoto(
+          submitTarget.chore.id,
+          kidId,
+          photoDraft.blob,
+          photoDraft.dataUrl
+        );
+      }
+      const res = await adapter.submitChore(submitTarget.chore.id, kidId, note, steps, photoProof);
       clearChecklistProgress(submitTarget.claimId);
       setCheckedMap((prev) => {
         const next = { ...prev };
@@ -165,6 +190,7 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
       }
       setSubmitTarget(null);
       setNote('');
+      setPhotoDraft(null);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not submit chore', 'error');
     } finally {
@@ -244,6 +270,7 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
                 <span className="pill pill-danger">−{deadline.penaltyAppliedDb} late</span>
               )}
               {chore.autoApprove && <span className="pill pill-purple">Instant Pay ⚡</span>}
+              {chore.requirePhotoProof && <span className="pill pill-blue">📸 Photo Proof</span>}
               {hasChecklist && (
                 <span className={`pill ${checklistReady ? 'pill-emerald' : 'pill-blue'}`}>
                   {checklistReady
@@ -306,6 +333,7 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
                 onClick={() => {
                   setSubmitTarget(item);
                   setNote('');
+                  setPhotoDraft(null);
                 }}
               >
                 <Check size={14} /> {checklistReady ? 'I Did It!' : `${remainingSteps} left`}
@@ -531,6 +559,42 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
                   onChange={(e) => setNote(e.target.value)}
                 />
               </div>
+              {adapter.uploadChoreProofPhoto && (
+                <div className="field">
+                  <label>
+                    📸 Photo Proof ({submitTarget.chore.requirePhotoProof ? 'recommended' : 'optional'} — auto-deletes in {PHOTO_PROOF_RETENTION_DAYS} days)
+                  </label>
+                  {photoDraft ? (
+                    <div className="photo-proof-preview">
+                      <img src={photoDraft.dataUrl} alt="Chore proof preview" />
+                      <div className="flex items-center justify-between gap-2 mt-2">
+                        <span className="text-xs text-muted db-mono">
+                          Compressed · {Math.max(1, Math.round(photoDraft.byteSize / 1024))} KB
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => setPhotoDraft(null)}
+                        >
+                          <Trash2 size={13} aria-hidden="true" /> Remove
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="photo-upload-btn">
+                      <Camera size={16} aria-hidden="true" />
+                      <span>{photoBusy ? 'Compressing photo...' : 'Take or Choose Photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        disabled={photoBusy}
+                        onChange={(e) => void handlePhotoPick(e.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
             </div>
             <div className="modal-footer">
               <button type="button" className="btn" onClick={() => setSubmitTarget(null)}>

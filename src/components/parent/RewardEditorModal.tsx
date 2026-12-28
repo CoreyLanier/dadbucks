@@ -6,7 +6,7 @@ import type { RewardCategory, RewardItem, RoomData } from '../../types/dadbucks'
 
 interface RewardEditorModalProps {
   data: RoomData;
-  initial?: RewardItem | null;
+  initial?: (Omit<RewardItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) | null;
   onSave: (reward: Omit<RewardItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) => Promise<void>;
   onClose: () => void;
 }
@@ -71,11 +71,11 @@ export function RewardEditorModal({ data, initial, onSave, onClose }: RewardEdit
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label={initial ? 'Edit reward' : 'New reward'}
+        aria-label={initial?.id ? 'Edit reward' : 'New reward'}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h3 className="modal-title">{initial ? 'Edit Reward' : 'New Reward'}</h3>
+          <h3 className="modal-title">{initial?.id ? 'Edit Reward' : 'New Reward'}</h3>
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
             <X size={20} />
           </button>

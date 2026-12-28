@@ -42,12 +42,21 @@ We use a **2-tier Guided Loop**:
   - [x] `ARCH-02` 4-tab `RoomSettingsModal` (`General`, `Family & Kiosk`, `Devices`, `Backups`).
   - [x] `QA-02` & `QA-03` React Testing Library component tests + Playwright mobile E2E smoke suite wired into GitHub Actions CI.
 
-## Phase 2 — Smart Economy, Gamification & Blaze Cloud Upgrade *(Firebase Blaze — ~$0–$1/mo)* 🔜 Next
-- Named Big-Goal Tracker & Guided `12 DB/$1` / `10 DB/$1` Central Bank Pricer (`ECON-01`).
-- Live Economy Velocity & Inflation Health Monitor (`ECON-02`), Guided Habit Graduation Assistant (`ECON-03`), IOU Guardrails (`ECON-04`).
-- Goal-Locked Parent Savings Match (`GAME-02`), Weekly Co-Op Family Quests (`GAME-03`), Expanded 24-Badge Catalog (`GAME-05`).
-- Chore/Reward cloning & seasonal presets (`PAR-03`).
-- Cloud Functions V2 Web Push (FCM + Quiet Hours + burst coalescing) (`BLAZE-02`), compressed auto-expiring photo proof (`BLAZE-03`), atomic Functions & 3:00 AM daily snapshots (`BLAZE-04`), Firebase Emulator Rules test suite (`QA-04`).
+## Phase 2A — Smart Economy & Balanced Gamification *(Firebase Spark — $0)* ✅ Complete
+- [x] `ECON-01` Named Big-Goal Tracker & Guided `12 DB/$1` / `10 DB/$1` Central Bank Pricer (`src/engine/economy.ts`, `KidHomeView`, `ParentDashboard`).
+- [x] `ECON-02` Live Economy Velocity & Inflation Health Monitor (`EconomyHealthPanel`, KPI tile on `ParentDashboard`).
+- [x] `ECON-03` Guided Habit Graduation Assistant (`Auto-Approve` & `2 → 1 → 0 DB` step-down suggestions).
+- [x] `ECON-04` IOU Debt Cap Guardrails (`maxIouDebtDb` setting, engine enforcement, kid headroom readout, parent quick-repay).
+- [x] `GAME-02` Goal-Locked Parent Savings Match (0–50% match approval & fulfillment breakdown).
+- [x] `GAME-03` Weekly Co-Op Family Quests (`FamilyQuestCard` with presets, sibling contributions & celebration payout).
+- [x] `GAME-05` Expanded 24-Badge Catalog with `All / Unlocked / Locked` filters.
+- [x] `PAR-03` Chore & Reward Cloning + 4 Seasonal Preset Packs (`Summer`, `Back to School`, `Fall & Holidays`, `Winter & Snow`).
+
+## Phase 2B — Blaze Cloud Upgrade *(Firebase Blaze — ~$0–$1/mo)* ✅ Ready for Blaze Deploy
+- [x] `BLAZE-02` Cloud Functions V2 Web Push (`functions/src/index.ts`, `pushLogic.ts`, `firebase-messaging-sw.js`, `pushService.ts`) with Quiet Hours (`21:00–07:00`) & 60s burst coalescing.
+- [x] `BLAZE-03` Compressed client-side photo proof (`imageCompress.ts`, `storage.rules`, Lightbox preview) + 14-day auto-expiration scheduler (`cleanupExpiredPhotoProofs`).
+- [x] `BLAZE-04` Atomic parent callable Functions (`atomicResolveChoreClaim`, `atomicResolveRedemption`) & 3:00 AM daily Cloud Snapshots scheduler (`dailyRoomSnapshots`).
+- [x] `QA-04` Firebase RTDB Emulator Rules integration test suite (`tests/rules/database.rules.mjs`, `npm run test:rules` in CI) + deterministic rules policy audit (`rulesPolicy.test.ts`).
 
 ## Phase 3 — Family Rituals, Themes & Shareable Onboarding *(Firebase Blaze)*
 - 60-Second "Sunday Family Mint Review" (`PAR-04`).

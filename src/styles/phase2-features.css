@@ -1,0 +1,259 @@
+/* Phase 2A — Smart Economy, Central Bank Health, Family Quests, Goal Pricer & Seasonal Packs */
+
+.economy-panel {
+  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  background: var(--md-sys-color-surface-container-low, var(--surface));
+  border-radius: var(--md-sys-shape-lg, 18px);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.economy-kid-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.economy-kid-card {
+  background: var(--md-sys-color-surface-container, var(--surface-2));
+  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.economy-meter-wrap {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+  margin: 8px 0 6px;
+}
+
+.economy-meter-target-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 20%;
+  background: rgba(16, 185, 129, 0.2);
+  border-left: 1px dashed rgba(16, 185, 129, 0.55);
+  border-right: 1px dashed rgba(16, 185, 129, 0.55);
+  pointer-events: none;
+}
+
+.economy-meter-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--emerald);
+  transition: width 220ms ease;
+}
+
+.economy-meter-fill.high {
+  background: var(--gold);
+}
+
+.economy-meter-fill.warning {
+  background: var(--danger);
+}
+
+.economy-meter-fill.low {
+  background: var(--blue, #38bdf8);
+}
+
+.economy-warning-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+  margin-top: 8px;
+}
+
+.economy-warning-item.critical {
+  border-color: rgba(244, 63, 94, 0.42);
+  background: rgba(244, 63, 94, 0.08);
+}
+
+.graduation-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--md-sys-color-surface-container, var(--surface-2));
+  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  margin-top: 8px;
+}
+
+/* Weekly Co-Op Family Quest Card */
+.quest-card {
+  position: relative;
+  border-radius: var(--md-sys-shape-lg, 18px);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  background: linear-gradient(
+    135deg,
+    rgba(245, 158, 11, 0.1),
+    rgba(16, 185, 129, 0.06)
+  );
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.quest-card.completed {
+  border-color: rgba(16, 185, 129, 0.5);
+  background: linear-gradient(
+    135deg,
+    rgba(16, 185, 129, 0.16),
+    rgba(245, 158, 11, 0.12)
+  );
+}
+
+.quest-contrib-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* Guided Named Big Goal Pricer & Match Bar */
+.goal-pricer-box {
+  border-radius: 14px;
+  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  background: var(--md-sys-color-surface-container, var(--surface-2));
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.goal-pricer-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+
+.goal-match-track {
+  position: relative;
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.goal-match-fill-kid {
+  height: 100%;
+  background: var(--gold);
+  transition: width 220ms ease;
+}
+
+.goal-match-fill-parent {
+  height: 100%;
+  background: var(--emerald);
+  transition: width 220ms ease;
+}
+
+/* Seasonal Preset Pack Cards */
+.seasonal-pack-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.seasonal-pack-card {
+  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  background: var(--md-sys-color-surface-container, var(--surface-2));
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Badge filter row */
+.badge-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+/* 4-tile Treasury KPI Strip (2x2 on phones, 4-across on tablet/desktop) */
+.treasury-kpi-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.treasury-kpi-strip > :nth-child(n + 3) {
+  border-top: 1px solid var(--md-sys-color-outline-variant, var(--border));
+}
+
+@media (min-width: 600px) {
+  .treasury-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .treasury-kpi-strip > :nth-child(n + 3) {
+    border-top: none;
+  }
+}
+
+/* Clickable KPI button */
+button.treasury-kpi {
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  transition: background 150ms ease;
+}
+
+button.treasury-kpi:hover {
+  background: var(--md-sys-color-surface-container-high, rgba(16, 185, 129, 0.08));
+}
+
+.kpi-value.danger {
+  color: var(--danger);
+}
+
+/* Phase 2B — Photo Proof Uploader & Lightbox */
+.photo-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--md-sys-color-outline, var(--border));
+  background: var(--md-sys-color-surface-container, var(--surface-2));
+  color: var(--md-sys-color-on-surface, var(--text));
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.photo-upload-btn input[type='file'] {
+  display: none;
+}
+
+.photo-proof-preview img,
+.photo-lightbox-img {
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.12);
+  display: block;
+}

@@ -675,6 +675,8 @@ export function App() {
           alerts={alerts}
           role={session.role}
           kidId={activeKidId}
+          settings={roomData.settings}
+          adapter={adapter}
           previousLastReadAt={modalPrevReadAt}
           onSelectAlert={(alert) => {
             if (session.role === 'parent') {
