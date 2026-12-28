@@ -33,14 +33,36 @@ import {
   isFirebaseConfigured
 } from '../config/firebase';
 import { STARTER_CHORES, STARTER_REWARDS } from '../data/starterTemplates';
-import { checkRewardEligibility, computeKidBalances } from '../engine/balances';
 import {
-  evaluateDeadline,
-  getChoreClaimId,
-  getChorePeriodKey,
-  getRoomDateKey
-} from '../engine/chores';
-import { computeUpdatedStreak, evaluateNewBadges } from '../engine/gamification';
+  buildAddKidMutation,
+  buildAddManualLedgerEntryMutation,
+  buildArchiveChoreMutation,
+  buildBatchApproveClaimsMutation,
+  buildCancelPendingKidRequestMutation,
+  buildCancelPendingRedemptionMutation,
+  buildClaimBountyMutation,
+  buildCreateKidRequestMutation,
+  buildDeleteChoreMutation,
+  buildDeleteLedgerEntryMutation,
+  buildDeleteRewardMutation,
+  buildEditLedgerEntryMutation,
+  buildParentDirectCompleteChoreMutation,
+  buildRemoveKidMutation,
+  buildRequestRedemptionMutation,
+  buildResolveChoreClaimMutation,
+  buildResolveKidRequestMutation,
+  buildResolveRedemptionMutation,
+  buildSetKidGoalMutation,
+  buildSetStreakPauseMutation,
+  buildSubmitChoreMutation,
+  buildUndoPendingChoreClaimMutation,
+  buildUpdateKidProfileMutation,
+  buildUpdateParentHandoffNoteMutation,
+  buildUpdateSettingsMutation,
+  buildUpsertChoreMutation,
+  buildUpsertRewardMutation,
+  type MutationPlan
+} from '../engine/mutations';
 import {
   defaultSettings,
   generateId,
@@ -56,6 +78,7 @@ import type {
   CloudSnapshot,
   CustomGoal,
   KidRequestType,
+  KidUiMode,
   LedgerEntry,
   LedgerEntryType,
   ParentAccessState,
@@ -80,10 +103,26 @@ import {
   enqueueMutation,
   listQueuedMutations,
   loadCachedRoomData,
-  removeQueuedMutation
+  removeQueuedMutation,
+  updateQueuedMutation
 } from './offlineStore';
 
+function summarizeUpdates(updates: Record<string, unknown>): string {
+  const keys = Object.keys(updates);
+  if (keys.some((k) => k.startsWith('data/choreClaims/'))) return 'Chore update';
+  if (keys.some((k) => k.startsWith('data/chores/'))) return 'Chore edit';
+  if (keys.some((k) => k.startsWith('data/redemptions/'))) return 'Reward redemption';
+  if (keys.some((k) => k.startsWith('data/rewards/'))) return 'Reward edit';
+  if (keys.some((k) => k.startsWith('data/requests/'))) return 'Transfer / IOU request';
+  if (keys.some((k) => k.startsWith('data/ledger/'))) return 'Balance adjustment';
+  if (keys.some((k) => k.startsWith('data/settings'))) return 'Room settings';
+  if (keys.some((k) => k.startsWith('data/kids/'))) return 'Kid profile update';
+  if (keys.some((k) => k.startsWith('snapshots/'))) return 'Cloud snapshot';
+  return 'Room update';
+}
+
 const MAX_SNAPSHOTS = 10;
+const MAX_ALERTS = 50;
 
 function isPermissionDeniedError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -106,6 +145,8 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   private role: Role = 'kid';
   private cachedData: RoomData | null = null;
   private cachedSnapshots: Record<string, CloudSnapshot> = {};
+  private cachedAlerts: Record<string, AlertEvent> = {};
+  private currentParentLabel = 'Parent';
   private appCheckStatus: DiagnosticsInfo['appCheck'] = RECAPTCHA_SITE_KEY ? 'init' : 'disabled';
   private authStatus: DiagnosticsInfo['auth'] = 'init';
   private lastError: string | null = null;
@@ -233,6 +274,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
         id: generateId('q'),
         roomId: this.roomId,
         updates: cleaned,
+        summary: summarizeUpdates(cleaned),
         createdAt: Date.now()
       });
       this.pendingQueueCount = (await listQueuedMutations(this.roomId)).length;
@@ -249,6 +291,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
           id: generateId('q'),
           roomId: this.roomId,
           updates: cleaned,
+          summary: summarizeUpdates(cleaned),
           createdAt: Date.now()
         });
         this.pendingQueueCount = (await listQueuedMutations(this.roomId)).length;
@@ -258,33 +301,84 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     }
   }
 
-  async syncNow(): Promise<void> {
-    if (!this.roomId) return;
+  async syncNow(): Promise<{ synced: number; failed: Array<{ id: string; error: string }> }> {
+    if (!this.roomId) return { synced: 0, failed: [] };
     const { db } = await this.ensureSignedIn();
     const queued = await listQueuedMutations(this.roomId);
+    let synced = 0;
+    const failed: Array<{ id: string; error: string }> = [];
+
     for (const item of queued) {
-      await update(ref(db, this.roomPath()), item.updates);
-      await removeQueuedMutation(item.id);
+      try {
+        await update(ref(db, this.roomPath()), item.updates);
+        await removeQueuedMutation(item.id);
+        synced += 1;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        await updateQueuedMutation(item.id, { lastError: msg });
+        failed.push({ id: item.id, error: msg });
+      }
     }
+
     this.pendingQueueCount = (await listQueuedMutations(this.roomId)).length;
-    const snap = await get(ref(db, `${this.roomPath()}/data`));
-    if (snap.exists()) {
-      this.cachedData = normalizeRoomData(snap.val() as Partial<RoomData>);
-      await cacheRoomData(this.roomId, this.cachedData);
+    try {
+      const snap = await get(ref(db, `${this.roomPath()}/data`));
+      if (snap.exists()) {
+        this.cachedData = normalizeRoomData(snap.val() as Partial<RoomData>);
+        await cacheRoomData(this.roomId, this.cachedData);
+      }
+    } catch {
+      // keep existing cache if refresh fails
     }
-    void db;
+    return { synced, failed };
+  }
+
+  async listQueuedMutations(): Promise<
+    Array<{ id: string; createdAt: number; summary: string; lastError?: string }>
+  > {
+    if (!this.roomId) return [];
+    const items = await listQueuedMutations(this.roomId);
+    this.pendingQueueCount = items.length;
+    return items
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((item) => ({
+        id: item.id,
+        createdAt: item.createdAt,
+        summary: item.summary || summarizeUpdates(item.updates),
+        lastError: item.lastError
+      }));
+  }
+
+  async discardQueuedMutation(id: string): Promise<void> {
+    await removeQueuedMutation(id);
+    this.pendingQueueCount = (await listQueuedMutations(this.roomId)).length;
   }
 
   private alertUpdate(alert: Omit<AlertEvent, 'id' | 'createdAt'>): Record<string, unknown> {
     const id = generateId('alert');
-    return {
-      [`alerts/${id}`]: stripUndefined({
-        ...alert,
-        id,
-        createdAt: Date.now(),
-        fromUid: this.uid ?? undefined
-      })
+    const newAlert = stripUndefined({
+      ...alert,
+      id,
+      createdAt: Date.now(),
+      fromUid: this.uid ?? undefined
+    }) as AlertEvent;
+    const updates: Record<string, unknown> = {
+      [`alerts/${id}`]: newAlert
     };
+    // Only parent accounts are permitted to prune existing alert nodes in RTDB rules.
+    if (this.role === 'parent') {
+      const nextAlerts: Record<string, AlertEvent> = {
+        ...this.cachedAlerts,
+        [id]: newAlert
+      };
+      const sorted = Object.values(nextAlerts).sort((a, b) => b.createdAt - a.createdAt);
+      for (const stale of sorted.slice(MAX_ALERTS)) {
+        updates[`alerts/${stale.id}`] = null;
+        delete nextAlerts[stale.id];
+      }
+      this.cachedAlerts = nextAlerts;
+    }
+    return updates;
   }
 
   async createRoom(input: CreateRoomInput): Promise<SessionState> {
@@ -390,6 +484,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     this.roomId = cleanId;
     this.role = 'parent';
     this.ownerUid = uid;
+    this.currentParentLabel = ownerLabel;
     this.cachedData = doc.data;
     await cacheRoomData(cleanId, doc.data);
     return { mode: 'firebase', roomId: cleanId, role: 'parent', ownerEmail: email };
@@ -416,6 +511,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     }
     this.roomId = cleanId;
     this.role = 'parent';
+    this.currentParentLabel = (email ? email.split('@')[0] : 'Parent').slice(0, 60) || 'Parent';
     const normalized = normalizeRoomData(snap.val() as Partial<RoomData>);
     this.cachedData = normalized;
     await cacheRoomData(cleanId, normalized);
@@ -602,6 +698,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     this.roomId = '';
     this.ownerUid = null;
     this.cachedData = null;
+    this.cachedAlerts = {};
   }
 
   subscribeParents(onUpdate: (state: ParentAccessState) => void): () => void {
@@ -687,6 +784,9 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
         unsubs.push(
           onValue(ref(db, `${this.roomPath()}/parentProfiles`), (snap) => {
             profiles = (snap.val() as Record<string, ParentProfileRecord>) ?? {};
+            if (currentUid && profiles[currentUid]?.label) {
+              this.currentParentLabel = profiles[currentUid].label;
+            }
             emit();
           })
         );
@@ -861,6 +961,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
         unsubs.push(
           onValue(ref(db, `${this.roomPath()}/alerts`), (snap) => {
             const raw = (snap.val() as Record<string, AlertEvent>) ?? {};
+            this.cachedAlerts = raw;
             latestAlerts = Object.values(raw).sort((a, b) => b.createdAt - a.createdAt);
             if (this.cachedData) onData(this.cachedData, latestAlerts, latestSnapshots);
           })
@@ -892,183 +993,85 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     return this.cachedData;
   }
 
+  private async commitPlan<T>(plan: MutationPlan<T>): Promise<T> {
+    const updates: Record<string, unknown> = { ...plan.rtdbUpdates };
+    if (plan.alert) {
+      Object.assign(updates, this.alertUpdate(plan.alert));
+    }
+    await this.applyUpdate(updates);
+    this.cachedData = plan.nextData;
+    return plan.result;
+  }
+
+  private currentActor(): { uid?: string; label: string } {
+    return {
+      uid: this.uid ?? undefined,
+      label: this.currentParentLabel || 'Parent'
+    };
+  }
+
   async updateSettings(patch: Partial<RoomSettings>): Promise<void> {
-    const next = { ...this.getData().settings, ...patch };
-    await this.applyUpdate({ updatedAt: Date.now(), 'data/settings': next });
+    await this.commitPlan(buildUpdateSettingsMutation(this.getData(), patch));
+  }
+
+  async setStreakPause(active: boolean, reason?: string): Promise<void> {
+    await this.commitPlan(buildSetStreakPauseMutation(this.getData(), active, reason));
+  }
+
+  async updateParentHandoffNote(note: string): Promise<void> {
+    await this.commitPlan(
+      buildUpdateParentHandoffNoteMutation(this.getData(), note, this.currentActor())
+    );
   }
 
   async addKid(input: { name: string; avatar: string; color: string }): Promise<string> {
-    const data = this.getData();
-    const kidId = generateId('kid');
-    const nextOrder = [...data.kidOrder, kidId];
-    await this.applyUpdate({
-      updatedAt: Date.now(),
-      'data/kidOrder': nextOrder,
-      [`data/kids/${kidId}`]: {
-        id: kidId,
-        name: input.name.trim(),
-        avatar: input.avatar,
-        color: input.color,
-        streakCurrent: 0,
-        streakBest: 0,
-        badges: {}
-      }
-    });
-    return kidId;
+    return this.commitPlan(buildAddKidMutation(this.getData(), input));
   }
 
   async updateKidProfile(
     kidId: string,
-    patch: { name?: string; avatar?: string; color?: string }
+    patch: { name?: string; avatar?: string; color?: string; uiMode?: KidUiMode }
   ): Promise<void> {
-    const updates: Record<string, unknown> = { updatedAt: Date.now() };
-    if (patch.name !== undefined) updates[`data/kids/${kidId}/name`] = patch.name.trim();
-    if (patch.avatar !== undefined) updates[`data/kids/${kidId}/avatar`] = patch.avatar;
-    if (patch.color !== undefined) updates[`data/kids/${kidId}/color`] = patch.color;
-    await this.applyUpdate(updates);
+    await this.commitPlan(buildUpdateKidProfileMutation(this.getData(), kidId, patch));
   }
 
   async removeKid(kidId: string): Promise<void> {
-    const data = this.getData();
-    await this.applyUpdate({
-      updatedAt: Date.now(),
-      [`data/kids/${kidId}`]: null,
-      'data/kidOrder': data.kidOrder.filter((id) => id !== kidId)
-    });
+    await this.commitPlan(buildRemoveKidMutation(this.getData(), kidId));
   }
 
   async upsertChore(
     chore: Omit<Chore, 'id' | 'createdAt'> & { id?: string; createdAt?: number }
   ): Promise<string> {
-    const data = this.getData();
-    const id = chore.id || generateId('chore');
-    const payload: Chore = {
-      ...chore,
-      id,
-      valueDb: Math.max(1, Math.round(chore.valueDb)),
-      onTimeBonusDb: Math.max(0, Math.round(chore.onTimeBonusDb ?? 0)),
-      latePenaltyDb: Math.max(0, Math.round(chore.latePenaltyDb ?? 0)),
-      createdAt: chore.createdAt ?? data.chores[id]?.createdAt ?? Date.now()
-    };
-    await this.applyUpdate({ updatedAt: Date.now(), [`data/chores/${id}`]: payload });
-    return id;
+    return this.commitPlan(buildUpsertChoreMutation(this.getData(), chore));
   }
 
   async archiveChore(choreId: string, archived: boolean): Promise<void> {
-    await this.applyUpdate({ updatedAt: Date.now(), [`data/chores/${choreId}/archived`]: archived });
+    await this.commitPlan(buildArchiveChoreMutation(this.getData(), choreId, archived));
   }
 
   async deleteChore(choreId: string): Promise<void> {
-    await this.applyUpdate({ updatedAt: Date.now(), [`data/chores/${choreId}`]: null });
+    await this.commitPlan(buildDeleteChoreMutation(this.getData(), choreId));
   }
 
   async claimBounty(choreId: string, kidId: string): Promise<void> {
-    const data = this.getData();
-    const chore = data.chores[choreId];
-    if (!chore || chore.assignmentType !== 'bounty') throw new Error('Bounty not found.');
-    const nowMs = Date.now();
-    const periodKey = getChorePeriodKey(chore, nowMs, data.settings.timeZone);
-    const claimId = getChoreClaimId(chore, periodKey, kidId);
-    const existing = data.choreClaims[claimId];
-    if (existing && existing.status !== 'rejected' && existing.kidId !== kidId) {
-      throw new Error('This bounty was already claimed.');
-    }
-    const kidName = data.kids[kidId]?.name ?? 'Kid';
-    await this.applyUpdate({
-      [`data/choreClaims/${claimId}`]: {
-        id: claimId,
-        choreId,
-        periodKey,
-        kidId,
-        status: 'claimed',
-        claimedAt: nowMs
-      },
-      ...this.alertUpdate({
-        type: 'bounty_claimed',
-        targetRole: 'parent',
-        kidId,
-        title: `${kidName} claimed ${chore.title}`,
-        body: `${chore.valueDb} DB bounty is in progress.`
-      })
-    });
+    await this.commitPlan(buildClaimBountyMutation(this.getData(), choreId, kidId));
   }
 
   async submitChore(
     choreId: string,
     kidId: string,
-    kidNote?: string
-  ): Promise<{ autoApproved: boolean; awardedDb?: number; newBadges: string[] }> {
-    const data = this.getData();
-    const chore = data.chores[choreId];
-    if (!chore) throw new Error('Chore not found.');
-    const nowMs = Date.now();
-    const tz = data.settings.timeZone;
-    const periodKey = getChorePeriodKey(chore, nowMs, tz);
-    const claimId = getChoreClaimId(chore, periodKey, kidId);
-    const deadline = evaluateDeadline(chore, nowMs, tz);
-    if (deadline.status === 'expired') throw new Error('This hard-deadline chore has expired.');
-    const wasOnTime = deadline.hasDeadline && (deadline.status === 'upcoming' || deadline.status === 'due_soon');
-    const kidName = data.kids[kidId]?.name ?? 'Kid';
-
-    if (chore.autoApprove) {
-      const awardedDb = deadline.effectiveValueDb;
-      const txId = generateId('tx');
-      await this.applyUpdate({
-        [`data/choreClaims/${claimId}`]: {
-          id: claimId,
-          choreId,
-          periodKey,
-          kidId,
-          status: 'approved',
-          kidNote: kidNote?.trim() || undefined,
-          submittedAt: nowMs,
-          resolvedAt: nowMs,
-          awardedDb,
-          wasOnTime
-        },
-        [`data/ledger/${txId}`]: {
-          id: txId,
-          kidId,
-          type: 'chore_earned',
-          amountDb: awardedDb,
-          note: chore.title,
-          relatedId: claimId,
-          createdAt: nowMs,
-          createdBy: 'auto'
-        },
-        ...this.alertUpdate({
-          type: 'chore_approved',
-          targetRole: 'kid',
-          kidId,
-          title: `Auto-approved: +${awardedDb} DB!`,
-          body: chore.title,
-          celebrate: true
-        })
-      });
-      return { autoApproved: true, awardedDb, newBadges: [] };
-    }
-
-    await this.applyUpdate({
-      [`data/choreClaims/${claimId}`]: {
-        id: claimId,
-        choreId,
-        periodKey,
-        kidId,
-        status: 'pending_approval',
-        kidNote: kidNote?.trim() || undefined,
-        claimedAt: data.choreClaims[claimId]?.claimedAt ?? nowMs,
-        submittedAt: nowMs,
-        wasOnTime
-      },
-      ...this.alertUpdate({
-        type: 'chore_submitted',
-        targetRole: 'parent',
-        kidId,
-        title: `${kidName} finished ${chore.title}`,
-        body: kidNote?.trim() || 'Waiting for approval.'
-      })
-    });
-    return { autoApproved: false, newBadges: [] };
+    kidNote?: string,
+    completedSteps?: boolean[]
+  ): Promise<{
+    autoApproved: boolean;
+    awardedDb?: number;
+    newBadges: string[];
+    shieldUsed?: boolean;
+    shieldEarned?: boolean;
+  }> {
+    return this.commitPlan(
+      buildSubmitChoreMutation(this.getData(), choreId, kidId, kidNote, completedSteps)
+    );
   }
 
   async resolveChoreClaim(
@@ -1076,92 +1079,28 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     action: 'approve' | 'reject',
     options?: { awardedDb?: number; feedback?: string }
   ): Promise<{ newBadges: string[] }> {
-    const data = this.getData();
-    const claim = data.choreClaims[claimId];
-    if (!claim) throw new Error('Claim not found.');
-    const chore = data.chores[claim.choreId];
-    const title = chore?.title ?? 'Chore';
-    const nowMs = Date.now();
-    const tz = data.settings.timeZone;
-
-    if (action === 'reject') {
-      await this.applyUpdate({
-        updatedAt: Date.now(),
-        [`data/choreClaims/${claimId}`]: {
-          ...claim,
-          status: 'rejected',
-          parentFeedback: options?.feedback?.trim() || 'Please double-check and try again.',
-          resolvedAt: nowMs
-        },
-        ...this.alertUpdate({
-          type: 'chore_rejected',
-          targetRole: 'kid',
-          kidId: claim.kidId,
-          title: `Redo requested: ${title}`,
-          body: options?.feedback?.trim() || 'Check feedback and resubmit.'
-        })
-      });
-      return { newBadges: [] };
-    }
-
-    const fallbackAward = chore ? evaluateDeadline(chore, claim.submittedAt ?? nowMs, tz).effectiveValueDb : 1;
-    const awardedDb = Math.max(0, Math.round(options?.awardedDb ?? fallbackAward));
-    const updates: Record<string, unknown> = {
-      updatedAt: nowMs,
-      [`data/choreClaims/${claimId}`]: {
-        ...claim,
-        status: 'approved',
-        parentFeedback: options?.feedback?.trim() || undefined,
-        resolvedAt: nowMs,
-        awardedDb
-      }
-    };
-    const simData = structuredClone(data);
-    if (awardedDb > 0) {
-      const txId = generateId('tx');
-      const entry: LedgerEntry = {
-        id: txId,
-        kidId: claim.kidId,
-        type: 'chore_earned',
-        amountDb: awardedDb,
-        note: title,
-        relatedId: claimId,
-        createdAt: nowMs,
-        createdBy: 'parent'
-      };
-      updates[`data/ledger/${txId}`] = entry;
-      simData.ledger[txId] = entry;
-    }
-
-    const kid = simData.kids[claim.kidId];
-    let newBadges: string[] = [];
-    if (kid) {
-      const streak = computeUpdatedStreak(kid, getRoomDateKey(nowMs, tz));
-      updates[`data/kids/${kid.id}/streakCurrent`] = streak.streakCurrent;
-      updates[`data/kids/${kid.id}/streakBest`] = streak.streakBest;
-      updates[`data/kids/${kid.id}/lastChoreDate`] = streak.lastChoreDate;
-      newBadges = evaluateNewBadges(simData, kid.id, {
-        wasOnTime: claim.wasOnTime,
-        wasBounty: chore?.assignmentType === 'bounty',
-        streakOverride: streak.streakCurrent,
-        nowMs
-      });
-      for (const b of newBadges) updates[`data/kids/${kid.id}/badges/${b}`] = nowMs;
-    }
-
-    Object.assign(
-      updates,
-      this.alertUpdate({
-        type: 'chore_approved',
-        targetRole: 'kid',
-        kidId: claim.kidId,
-        title: `Approved! +${awardedDb} DB`,
-        body: title,
-        celebrate: true
-      })
+    return this.commitPlan(
+      buildResolveChoreClaimMutation(
+        this.getData(),
+        claimId,
+        action,
+        options,
+        Date.now(),
+        this.currentActor()
+      )
     );
-    await this.applyUpdate(updates);
-    return { newBadges };
+  }
+
+  async batchApproveClaims(
+    claimIds: string[]
+  ): Promise<{ approvedCount: number; totalDb: number; newBadgesCount: number }> {
+    return this.commitPlan(
+      buildBatchApproveClaimsMutation(this.getData(), claimIds, this.currentActor())
+    );
+  }
+
+  async undoPendingChoreClaim(claimId: string, kidId: string): Promise<void> {
+    await this.commitPlan(buildUndoPendingChoreClaimMutation(this.getData(), claimId, kidId));
   }
 
   async parentDirectCompleteChore(
@@ -1170,128 +1109,35 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     awardedDb?: number,
     note?: string
   ): Promise<{ newBadges: string[] }> {
-    const data = this.getData();
-    const chore = data.chores[choreId];
-    if (!chore) throw new Error('Chore not found.');
-    const nowMs = Date.now();
-    const tz = data.settings.timeZone;
-    const periodKey = getChorePeriodKey(chore, nowMs, tz);
-    const claimId = getChoreClaimId(chore, periodKey, kidId);
-    const deadline = evaluateDeadline(chore, nowMs, tz);
-    const amount = Math.max(0, Math.round(awardedDb ?? (deadline.status === 'expired' ? chore.valueDb : deadline.effectiveValueDb)));
-    const wasOnTime = deadline.hasDeadline && (deadline.status === 'upcoming' || deadline.status === 'due_soon');
-
-    const updates: Record<string, unknown> = {
-      updatedAt: nowMs,
-      [`data/choreClaims/${claimId}`]: {
-        id: claimId,
+    return this.commitPlan(
+      buildParentDirectCompleteChoreMutation(
+        this.getData(),
         choreId,
-        periodKey,
         kidId,
-        status: 'approved',
-        parentFeedback: note?.trim() || undefined,
-        submittedAt: nowMs,
-        resolvedAt: nowMs,
-        awardedDb: amount,
-        wasOnTime
-      }
-    };
-    const simData = structuredClone(data);
-    if (amount > 0) {
-      const txId = generateId('tx');
-      const entry: LedgerEntry = {
-        id: txId,
-        kidId,
-        type: 'chore_earned',
-        amountDb: amount,
-        note: note?.trim() ? `${chore.title} — ${note.trim()}` : chore.title,
-        relatedId: claimId,
-        createdAt: nowMs,
-        createdBy: 'parent'
-      };
-      updates[`data/ledger/${txId}`] = entry;
-      simData.ledger[txId] = entry;
-    }
-
-    const kid = simData.kids[kidId];
-    let newBadges: string[] = [];
-    if (kid) {
-      const streak = computeUpdatedStreak(kid, getRoomDateKey(nowMs, tz));
-      updates[`data/kids/${kid.id}/streakCurrent`] = streak.streakCurrent;
-      updates[`data/kids/${kid.id}/streakBest`] = streak.streakBest;
-      updates[`data/kids/${kid.id}/lastChoreDate`] = streak.lastChoreDate;
-      newBadges = evaluateNewBadges(simData, kid.id, {
-        wasOnTime,
-        wasBounty: chore.assignmentType === 'bounty',
-        streakOverride: streak.streakCurrent,
-        nowMs
-      });
-      for (const b of newBadges) updates[`data/kids/${kid.id}/badges/${b}`] = nowMs;
-    }
-    Object.assign(
-      updates,
-      this.alertUpdate({
-        type: 'chore_approved',
-        targetRole: 'kid',
-        kidId,
-        title: `Chore credited: +${amount} DB!`,
-        body: chore.title,
-        celebrate: true
-      })
+        awardedDb,
+        note,
+        Date.now(),
+        this.currentActor()
+      )
     );
-    await this.applyUpdate(updates);
-    return { newBadges };
   }
 
   async upsertReward(
     reward: Omit<RewardItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }
   ): Promise<string> {
-    const data = this.getData();
-    const id = reward.id || generateId('rew');
-    const payload: RewardItem = {
-      ...reward,
-      id,
-      costDb: Math.max(1, Math.round(reward.costDb)),
-      createdAt: reward.createdAt ?? data.rewards[id]?.createdAt ?? Date.now()
-    };
-    await this.applyUpdate({ updatedAt: Date.now(), [`data/rewards/${id}`]: payload });
-    return id;
+    return this.commitPlan(buildUpsertRewardMutation(this.getData(), reward));
   }
 
   async deleteReward(rewardId: string): Promise<void> {
-    await this.applyUpdate({ updatedAt: Date.now(), [`data/rewards/${rewardId}`]: null });
+    await this.commitPlan(buildDeleteRewardMutation(this.getData(), rewardId));
   }
 
   async requestRedemption(rewardId: string, kidId: string, kidNote?: string): Promise<void> {
-    const data = this.getData();
-    const reward = data.rewards[rewardId];
-    if (!reward) throw new Error('Reward not found.');
-    const nowMs = Date.now();
-    const elig = checkRewardEligibility(data, kidId, reward, nowMs);
-    if (!elig.eligible) throw new Error(elig.reason || 'Cannot redeem right now.');
-    const reqId = generateId('red');
-    const kidName = data.kids[kidId]?.name ?? 'Kid';
-    await this.applyUpdate({
-      [`data/redemptions/${reqId}`]: {
-        id: reqId,
-        rewardId,
-        rewardTitle: reward.title,
-        rewardIcon: reward.icon,
-        category: reward.category,
-        kidId,
-        costDb: reward.costDb,
-        kidNote: kidNote?.trim() || undefined,
-        status: 'pending',
-        createdAt: nowMs
-      },
-      ...this.alertUpdate({
-        type: 'redemption_requested',
-        targetRole: 'parent',
-        kidId,
-        title: `${kidName} wants ${reward.title}`,
-        body: `${reward.costDb} DB reserved pending approval.`
-      })
-    });
+    await this.commitPlan(buildRequestRedemptionMutation(this.getData(), rewardId, kidId, kidNote));
+  }
+
+  async cancelPendingRedemption(redemptionId: string, kidId: string): Promise<void> {
+    await this.commitPlan(buildCancelPendingRedemptionMutation(this.getData(), redemptionId, kidId));
   }
 
   async resolveRedemption(
@@ -1299,67 +1145,16 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     action: 'approve' | 'fulfill' | 'decline',
     parentNote?: string
   ): Promise<void> {
-    const data = this.getData();
-    const red = data.redemptions[redemptionId];
-    if (!red) throw new Error('Redemption not found.');
-    const nowMs = Date.now();
-
-    if (action === 'decline') {
-      await this.applyUpdate({
-        updatedAt: nowMs,
-        [`data/redemptions/${redemptionId}`]: {
-          ...red,
-          status: 'declined',
-          parentNote: parentNote?.trim() || undefined,
-          resolvedAt: nowMs
-        },
-        ...this.alertUpdate({
-          type: 'redemption_declined',
-          targetRole: 'kid',
-          kidId: red.kidId,
-          title: `Refunded: ${red.rewardTitle}`,
-          body: parentNote?.trim() || `${red.costDb} DB returned to your wallet.`
-        })
-      });
-      return;
-    }
-
-    const alreadyDebited = red.status === 'approved' || red.status === 'fulfilled';
-    const updates: Record<string, unknown> = {
-      updatedAt: nowMs,
-      [`data/redemptions/${redemptionId}`]: {
-        ...red,
-        status: action === 'fulfill' ? 'fulfilled' : 'approved',
-        parentNote: parentNote?.trim() || red.parentNote,
-        resolvedAt: red.resolvedAt ?? nowMs,
-        fulfilledAt: action === 'fulfill' ? nowMs : red.fulfilledAt
-      }
-    };
-    if (!alreadyDebited) {
-      const txId = generateId('tx');
-      updates[`data/ledger/${txId}`] = {
-        id: txId,
-        kidId: red.kidId,
-        type: 'redemption',
-        amountDb: red.costDb,
-        note: red.rewardTitle,
-        relatedId: redemptionId,
-        createdAt: nowMs,
-        createdBy: 'parent'
-      };
-    }
-    Object.assign(
-      updates,
-      this.alertUpdate({
-        type: action === 'fulfill' ? 'redemption_fulfilled' : 'redemption_approved',
-        targetRole: 'kid',
-        kidId: red.kidId,
-        title: action === 'fulfill' ? `Enjoy: ${red.rewardTitle}!` : `Approved: ${red.rewardTitle}`,
-        body: `${red.costDb} DB redeemed.`,
-        celebrate: true
-      })
+    await this.commitPlan(
+      buildResolveRedemptionMutation(
+        this.getData(),
+        redemptionId,
+        action,
+        parentNote,
+        Date.now(),
+        this.currentActor()
+      )
     );
-    await this.applyUpdate(updates);
   }
 
   async addManualLedgerEntry(input: {
@@ -1368,54 +1163,20 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     amountDb: number;
     note: string;
   }): Promise<void> {
-    const data = this.getData();
-    const amount = Math.max(1, Math.round(input.amountDb));
-    const nowMs = Date.now();
-    const isDebit = input.type === 'fine' || input.type === 'custom_spend' || input.type === 'iou_repay';
-    if (isDebit && !data.settings.allowNegativeBalance) {
-      const bal = computeKidBalances(data, input.kidId, nowMs, data.settings.timeZone);
-      if (bal.availableDb - amount < 0) {
-        throw new Error('This would drop the balance below 0 DB.');
-      }
-    }
-    const txId = generateId('tx');
-    const entry: LedgerEntry = {
-      id: txId,
-      kidId: input.kidId,
-      type: input.type,
-      amountDb: amount,
-      note: input.note.trim() || input.type,
-      createdAt: nowMs,
-      createdBy: 'parent'
-    };
-    const updates: Record<string, unknown> = {
-      updatedAt: nowMs,
-      [`data/ledger/${txId}`]: entry,
-      ...this.alertUpdate({
-        type: isDebit ? 'fine' : 'bonus',
-        targetRole: 'kid',
-        kidId: input.kidId,
-        title: `${isDebit ? '−' : '+'}${amount} DB`,
-        body: entry.note,
-        celebrate: !isDebit
-      })
-    };
-    await this.applyUpdate(updates);
+    await this.commitPlan(
+      buildAddManualLedgerEntryMutation(this.getData(), input, Date.now(), this.currentActor())
+    );
   }
 
   async editLedgerEntry(
     entryId: string,
     patch: Partial<Pick<LedgerEntry, 'type' | 'amountDb' | 'note'>>
   ): Promise<void> {
-    const updates: Record<string, unknown> = { updatedAt: Date.now() };
-    if (patch.type !== undefined) updates[`data/ledger/${entryId}/type`] = patch.type;
-    if (patch.amountDb !== undefined) updates[`data/ledger/${entryId}/amountDb`] = Math.max(1, Math.round(patch.amountDb));
-    if (patch.note !== undefined) updates[`data/ledger/${entryId}/note`] = patch.note.trim();
-    await this.applyUpdate(updates);
+    await this.commitPlan(buildEditLedgerEntryMutation(this.getData(), entryId, patch));
   }
 
   async deleteLedgerEntry(entryId: string): Promise<void> {
-    await this.applyUpdate({ updatedAt: Date.now(), [`data/ledger/${entryId}`]: null });
+    await this.commitPlan(buildDeleteLedgerEntryMutation(this.getData(), entryId));
   }
 
   async createKidRequest(input: {
@@ -1425,43 +1186,11 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     amountDb: number;
     note: string;
   }): Promise<void> {
-    const data = this.getData();
-    const amount = Math.max(1, Math.round(input.amountDb));
-    const nowMs = Date.now();
-    if (input.type === 'transfer') {
-      if (!input.toKidId || input.toKidId === input.fromKidId) {
-        throw new Error('Choose a sibling to send Dadbucks to.');
-      }
-      const bal = computeKidBalances(data, input.fromKidId, nowMs, data.settings.timeZone);
-      if (bal.availableDb < amount) {
-        throw new Error(`Not enough available DB (${bal.availableDb} DB available).`);
-      }
-    }
-    const reqId = generateId('req');
-    const fromName = data.kids[input.fromKidId]?.name ?? 'Kid';
-    const toName = input.toKidId ? data.kids[input.toKidId]?.name ?? 'Sibling' : '';
-    await this.applyUpdate({
-      [`data/requests/${reqId}`]: {
-        id: reqId,
-        type: input.type,
-        fromKidId: input.fromKidId,
-        toKidId: input.toKidId,
-        amountDb: amount,
-        note: input.note.trim() || (input.type === 'transfer' ? `To ${toName}` : 'IOU Request'),
-        status: 'pending',
-        createdAt: nowMs
-      },
-      ...this.alertUpdate({
-        type: 'request_created',
-        targetRole: 'parent',
-        kidId: input.fromKidId,
-        title:
-          input.type === 'transfer'
-            ? `${fromName} wants to send ${amount} DB to ${toName}`
-            : `${fromName} asked for a ${amount} DB IOU`,
-        body: input.note.trim() || 'Waiting for approval.'
-      })
-    });
+    await this.commitPlan(buildCreateKidRequestMutation(this.getData(), input));
+  }
+
+  async cancelPendingKidRequest(requestId: string, kidId: string): Promise<void> {
+    await this.commitPlan(buildCancelPendingKidRequestMutation(this.getData(), requestId, kidId));
   }
 
   async resolveKidRequest(
@@ -1469,106 +1198,23 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     action: 'approve' | 'decline',
     parentNote?: string
   ): Promise<void> {
-    const data = this.getData();
-    const req = data.requests[requestId];
-    if (!req) throw new Error('Request not found.');
-    const nowMs = Date.now();
-    if (action === 'decline') {
-      await this.applyUpdate({
-        updatedAt: nowMs,
-        [`data/requests/${requestId}`]: {
-          ...req,
-          status: 'declined',
-          parentNote: parentNote?.trim() || undefined,
-          resolvedAt: nowMs
-        },
-        ...this.alertUpdate({
-          type: 'request_declined',
-          targetRole: 'kid',
-          kidId: req.fromKidId,
-          title: req.type === 'transfer' ? 'Transfer declined' : 'IOU declined',
-          body: parentNote?.trim() || 'No Dadbucks changed.'
-        })
-      });
-      return;
-    }
-
-    const updates: Record<string, unknown> = {
-      updatedAt: nowMs,
-      [`data/requests/${requestId}`]: {
-        ...req,
-        status: 'approved',
-        parentNote: parentNote?.trim() || undefined,
-        resolvedAt: nowMs
-      }
-    };
-    if (req.type === 'transfer' && req.toKidId) {
-      const outId = generateId('tx');
-      const inId = generateId('tx');
-      const toName = data.kids[req.toKidId]?.name ?? 'Sibling';
-      const fromName = data.kids[req.fromKidId]?.name ?? 'Sibling';
-      updates[`data/ledger/${outId}`] = {
-        id: outId,
-        kidId: req.fromKidId,
-        type: 'transfer_out',
-        amountDb: req.amountDb,
-        note: `Sent to ${toName}: ${req.note}`,
-        relatedId: requestId,
-        createdAt: nowMs,
-        createdBy: 'parent'
-      };
-      updates[`data/ledger/${inId}`] = {
-        id: inId,
-        kidId: req.toKidId,
-        type: 'transfer_in',
-        amountDb: req.amountDb,
-        note: `From ${fromName}: ${req.note}`,
-        relatedId: requestId,
-        createdAt: nowMs,
-        createdBy: 'parent'
-      };
-      updates[`data/kids/${req.fromKidId}/badges/generous_sibling`] = nowMs;
-    } else if (req.type === 'iou') {
-      const advId = generateId('tx');
-      updates[`data/ledger/${advId}`] = {
-        id: advId,
-        kidId: req.fromKidId,
-        type: 'iou_advance',
-        amountDb: req.amountDb,
-        note: `IOU Advance: ${req.note}`,
-        relatedId: requestId,
-        createdAt: nowMs,
-        createdBy: 'parent'
-      };
-    }
-    Object.assign(
-      updates,
-      this.alertUpdate({
-        type: 'request_approved',
-        targetRole: 'kid',
-        kidId: req.fromKidId,
-        title: req.type === 'transfer' ? `Transfer sent: ${req.amountDb} DB` : `IOU approved: +${req.amountDb} DB`,
-        body: req.note,
-        celebrate: req.type === 'iou'
-      })
+    await this.commitPlan(
+      buildResolveKidRequestMutation(
+        this.getData(),
+        requestId,
+        action,
+        parentNote,
+        Date.now(),
+        this.currentActor()
+      )
     );
-    await this.applyUpdate(updates);
   }
 
   async setKidGoal(
     kidId: string,
     input: { activeGoalId?: string | null; customGoal?: CustomGoal | null }
   ): Promise<void> {
-    const updates: Record<string, unknown> = {};
-    if (input.activeGoalId !== undefined) {
-      updates[`data/kids/${kidId}/activeGoalId`] = input.activeGoalId || null;
-      if (input.activeGoalId) updates[`data/kids/${kidId}/customGoal`] = null;
-    }
-    if (input.customGoal !== undefined) {
-      updates[`data/kids/${kidId}/customGoal`] = input.customGoal || null;
-      if (input.customGoal) updates[`data/kids/${kidId}/activeGoalId`] = null;
-    }
-    await this.applyUpdate(updates);
+    await this.commitPlan(buildSetKidGoalMutation(this.getData(), kidId, input));
   }
 
   async saveCloudSnapshot(

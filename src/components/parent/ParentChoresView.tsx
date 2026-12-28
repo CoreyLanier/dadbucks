@@ -150,9 +150,16 @@ export function ParentChoresView({ data, adapter }: ParentChoresViewProps) {
                     <div className="row-title">{chore.title}</div>
                     {chore.description && <div className="row-meta">{chore.description}</div>}
                     <div className="row-pills">
-                      <span className="pill pill-emerald">{formatDb(chore.valueDb)}</span>
+                      {chore.valueDb === 0 ? (
+                        <span className="pill pill-muted">Family Habit (0 DB)</span>
+                      ) : (
+                        <span className="pill pill-emerald">{formatDb(chore.valueDb)}</span>
+                      )}
                       <span className="pill pill-blue">{whoLabel}</span>
                       <span className="pill pill-muted">{schedLabel}</span>
+                      {chore.checklist && chore.checklist.length > 0 && (
+                        <span className="pill pill-muted">✓ {chore.checklist.length} steps</span>
+                      )}
                       {chore.autoApprove && <span className="pill pill-purple">Auto-Approve</span>}
                       {chore.deadlineMode !== 'none' && (
                         <span

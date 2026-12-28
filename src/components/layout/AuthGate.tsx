@@ -76,14 +76,16 @@ export function AuthGate({
   onCreateEmailAccount,
   onSignOutParent
 }: AuthGateProps) {
-  const initialRoomParam =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('room') ?? ''
-      : '';
+  const initialParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const initialRoomParam = initialParams?.get('room') ?? '';
+  const initialTabParam = initialParams?.get('tab') ?? '';
   const fbReady = isFirebaseConfigured();
 
   const [parentUser, setParentUser] = useState<ParentUser | null>(null);
-  const [tab, setTab] = useState<'join' | 'create' | 'kid'>('join');
+  const [tab, setTab] = useState<'join' | 'create' | 'kid'>(
+    initialTabParam === 'kid' ? 'kid' : 'join'
+  );
   const [roomId, setRoomId] = useState(initialRoomParam.toUpperCase());
   const [email, setEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -92,7 +94,7 @@ export function AuthGate({
   const [waitingApproval, setWaitingApproval] = useState(false);
   const unsubPairingRef = useRef<(() => void) | null>(null);
 
-  const [coParentMode, setCoParentMode] = useState(false);
+  const [coParentMode, setCoParentMode] = useState(initialTabParam === 'coparent');
   const [coParentLabel, setCoParentLabel] = useState('');
   const [waitingCoParentApproval, setWaitingCoParentApproval] = useState(false);
   const [suggestCoParent, setSuggestCoParent] = useState(false);

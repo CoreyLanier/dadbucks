@@ -1,0 +1,369 @@
+/* Phase 1 Modular Feature Styles: Checklists, Kiosk, QR, Routine Runner, Tickets, Alerts, Mobile Bottom Sheets */
+
+/* Interactive Chore Sub-Task Checklists */
+.checklist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.checklist-item {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: var(--md-sys-shape-sm);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font-size: 0.86rem;
+  font-weight: 500;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.checklist-item:hover {
+  background: var(--md-sys-color-surface-container);
+}
+
+.checklist-item.checked {
+  background: var(--md-sys-color-primary-container);
+  border-color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.checklist-item.checked .checklist-label {
+  text-decoration: line-through;
+  opacity: 0.85;
+}
+
+.checklist-box {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 2px solid var(--md-sys-color-outline);
+  background: var(--md-sys-color-surface-container-lowest);
+  display: grid;
+  place-items: center;
+  color: var(--md-sys-color-on-primary);
+}
+
+.checklist-item.checked .checklist-box {
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+}
+
+.checklist-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.checklist-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--md-sys-shape-sm);
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+/* Kiosk Mode & PIN Pad */
+.kiosk-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--md-sys-color-surface);
+  display: flex;
+  flex-direction: column;
+}
+
+.kiosk-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-lowest);
+}
+
+.kiosk-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px;
+  text-align: center;
+}
+
+.kiosk-headline {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 4vw, 2.6rem);
+  margin: 0 0 8px;
+}
+
+.kiosk-sub {
+  color: var(--md-sys-color-on-surface-variant);
+  margin: 0 0 28px;
+}
+
+.kiosk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 230px));
+  gap: 18px;
+  width: 100%;
+  max-width: 780px;
+  justify-content: center;
+}
+
+.kiosk-card {
+  border: 3px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-lowest);
+  border-radius: var(--md-sys-shape-xl);
+  padding: 24px 16px;
+  box-shadow: var(--md-sys-elevation-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.kiosk-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--md-sys-elevation-3);
+}
+
+.kiosk-avatar {
+  width: 88px;
+  height: 88px;
+  border-radius: var(--md-sys-shape-full);
+  display: grid;
+  place-items: center;
+  font-size: 3rem;
+  margin-bottom: 12px;
+}
+
+.kiosk-name {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 10px 0 18px;
+}
+
+.pin-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--md-sys-shape-full);
+  border: 2px solid var(--md-sys-color-outline);
+  background: transparent;
+}
+
+.pin-dot.filled {
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+}
+
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  max-width: 260px;
+  margin: 0 auto;
+}
+
+.pin-key {
+  height: 54px;
+  border-radius: var(--md-sys-shape-md);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.pin-key-muted {
+  font-size: 0.85rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* QR Codes */
+.qr-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--md-sys-shape-md);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+}
+
+.qr-image {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--md-sys-shape-sm);
+  background: #fff;
+  flex-shrink: 0;
+}
+
+.qr-placeholder {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--md-sys-shape-sm);
+  background: var(--md-sys-color-surface-container);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.qr-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+/* Routine Runner & Active Tickets */
+.routine-hero {
+  padding: 14px 16px;
+  border-radius: var(--md-sys-shape-lg);
+  background: var(--md-sys-color-tertiary-container);
+  border: 1px solid var(--md-sys-color-tertiary);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+
+.active-ticket-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--md-sys-shape-md);
+  border: 2px dashed var(--md-sys-color-tertiary);
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+  transition: transform 0.14s ease;
+}
+
+.active-ticket-card:hover {
+  transform: translateY(-1px);
+}
+
+.active-ticket-icon {
+  font-size: 1.85rem;
+  line-height: 1;
+}
+
+/* Co-Parent Handoff Note */
+.handoff-card {
+  padding: 12px 14px;
+  border-radius: var(--md-sys-shape-md);
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+/* Actionable Alert Center Rows */
+.alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.alert-action-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--md-sys-shape-md);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.alert-action-row:hover {
+  background: var(--md-sys-color-surface-container-low);
+  border-color: var(--md-sys-color-primary);
+}
+
+/* Settings 4-Tab Bar */
+.settings-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.settings-tab {
+  min-height: 38px;
+  padding: 6px 8px;
+  border-radius: var(--md-sys-shape-sm);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-tab.active {
+  background: var(--md-sys-color-primary-container);
+  border-color: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+/* Age-Adaptive Junior Mode (ages ~5-8) */
+[data-kid-ui='junior'] .btn {
+  min-height: 48px;
+  font-size: 0.96rem;
+}
+
+[data-kid-ui='junior'] .checklist-item {
+  min-height: 52px;
+  font-size: 0.98rem;
+}
+
+[data-kid-ui='junior'] .checklist-box {
+  width: 26px;
+  height: 26px;
+}
+
+[data-kid-ui='junior'] .row-title {
+  font-size: 1.05rem;
+}
+
+/* Mobile Bottom-Sheet Modals & iOS Safe Area Polish */
+@media (max-width: 640px) {
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal-card {
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: var(--md-sys-shape-xl) var(--md-sys-shape-xl) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .app-nav {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .settings-tabs {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

@@ -36,8 +36,17 @@ jobs:
       - name: Run tests
         run: npm run test:run
 
+      - name: Validate Firebase Realtime Database rules JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('database.rules.json','utf8'))"
+
       - name: Build production bundle
         run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright mobile E2E smoke tests
+        run: npm run test:e2e
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -57,3 +66,29 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  deploy-firebase-rules:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Deploy Firebase Realtime Database rules
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::notice::Skipping Firebase RTDB rules deploy because FIREBASE_SERVICE_ACCOUNT secret is not configured."
+            exit 0
+          fi
+          SA_FILE="${RUNNER_TEMP}/firebase-sa.json"
+          trap 'rm -f "$SA_FILE"' EXIT
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$SA_FILE"
+          chmod 600 "$SA_FILE"
+          GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx -y firebase-tools@latest deploy --only database --project dadbucks-app --non-interactive --force

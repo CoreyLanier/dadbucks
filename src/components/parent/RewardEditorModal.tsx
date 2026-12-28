@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { REWARD_CATEGORIES, REWARD_ICON_PRESETS } from '../../data/starterTemplates';
 import type { RewardCategory, RewardItem, RoomData } from '../../types/dadbucks';
 
@@ -25,6 +26,8 @@ export function RewardEditorModal({ data, initial, onSave, onClose }: RewardEdit
   const [active, setActive] = useState(initial?.active !== false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEscapeKey(onClose);
 
   const toggleKid = (id: string) => {
     setAllowedKidIds((prev) =>

@@ -105,4 +105,64 @@ describe('LocalDemoAdapter end-to-end flows', () => {
     expect(computeKidBalances(adapter.getDocSnapshot().data, 'maya').ledgerDb).toBe(mayaBefore.ledgerDb);
     expect(computeKidBalances(adapter.getDocSnapshot().data, 'leo').ledgerDb).toBe(leoBefore.ledgerDb);
   });
+
+  it('auto-approves 0 DB baseline habits with streak updates and blocks unsafe transfer approvals', async () => {
+    const adapter = new LocalDemoAdapter({ persistToStorage: false });
+    const habitId = await adapter.upsertChore({
+      title: 'Graduated Bedtime Habit',
+      icon: '🪥',
+      valueDb: 0,
+      assignmentType: 'everyone',
+      assignedKidIds: [],
+      scheduleType: 'daily',
+      deadlineMode: 'none',
+      autoApprove: true,
+      archived: false
+    });
+
+    const before = adapter.getDocSnapshot().data;
+    const beforeLedgerCount = Object.keys(before.ledger).length;
+    const beforeBal = computeKidBalances(before, 'maya');
+
+    const res = await adapter.submitChore(habitId, 'maya');
+    expect(res.autoApproved).toBe(true);
+    expect(res.awardedDb).toBe(0);
+
+    const afterHabit = adapter.getDocSnapshot().data;
+    expect(Object.keys(afterHabit.ledger).length).toBe(beforeLedgerCount); // no 0 DB ledger spam
+    expect(afterHabit.kids.maya.streakCurrent).toBe(before.kids.maya.streakCurrent + 1);
+    expect(computeKidBalances(afterHabit, 'maya').weeklyChoresCompleted).toBe(
+      beforeBal.weeklyChoresCompleted + 1
+    );
+
+    // Request a transfer, drop sender balance with a fine, and ensure approval is blocked
+    await adapter.createKidRequest({
+      type: 'transfer',
+      fromKidId: 'maya',
+      toKidId: 'leo',
+      amountDb: 10,
+      note: 'Share'
+    });
+    const req = Object.values(afterHabit.requests).length
+      ? Object.values(afterHabit.requests)[0]
+      : Object.values(adapter.getDocSnapshot().data.requests)[0];
+    await adapter.updateSettings({ allowNegativeBalance: true });
+    await adapter.addManualLedgerEntry({
+      kidId: 'maya',
+      type: 'fine',
+      amountDb: 20,
+      note: 'Test drop'
+    });
+    await adapter.updateSettings({ allowNegativeBalance: false });
+
+    await expect(adapter.resolveKidRequest(req.id, 'approve')).rejects.toThrow(
+      /no longer has enough available Dadbucks/i
+    );
+
+    // Declining once succeeds, second resolve fails
+    await adapter.resolveKidRequest(req.id, 'decline');
+    await expect(adapter.resolveKidRequest(req.id, 'approve')).rejects.toThrow(
+      /already been resolved/i
+    );
+  });
 });

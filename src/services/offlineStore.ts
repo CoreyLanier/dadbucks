@@ -10,6 +10,8 @@ export interface QueuedMutation {
   roomId: string;
   updates: Record<string, unknown>;
   createdAt: number;
+  summary?: string;
+  lastError?: string;
 }
 
 function openDb(): Promise<IDBDatabase | null> {
@@ -100,6 +102,31 @@ export async function removeQueuedMutation(id: string): Promise<void> {
     try {
       const tx = db.transaction(STORE_QUEUE, 'readwrite');
       tx.objectStore(STORE_QUEUE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function updateQueuedMutation(
+  id: string,
+  patch: Partial<Pick<QueuedMutation, 'lastError' | 'summary'>>
+): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_QUEUE, 'readwrite');
+      const store = tx.objectStore(STORE_QUEUE);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as QueuedMutation | undefined;
+        if (existing) {
+          store.put({ ...existing, ...patch });
+        }
+      };
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     } catch {

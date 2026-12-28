@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { computeLeaderboard, computeUpdatedStreak, evaluateNewBadges } from './gamification';
+import { computeKidStreakWithClaims, computeLeaderboard, computeUpdatedStreak, evaluateNewBadges } from './gamification';
+import { zonedDateTimeToUtcMs } from './chores';
 import { defaultSettings } from './normalize';
 import type { KidProfile, RoomData } from '../types/dadbucks';
 
@@ -52,5 +53,123 @@ describe('gamification engine', () => {
 
     const boardShown = computeLeaderboard(data, now, 'America/Chicago', true);
     expect(boardShown[0].balanceDb).toBe(55);
+  });
+
+  it('handles next-morning approval and out-of-order healing via computeKidStreakWithClaims', () => {
+    const tz = 'America/Chicago';
+    const baseKid: KidProfile = {
+      id: 'maya',
+      name: 'Maya',
+      avatar: '🦊',
+      color: '#10b981',
+      streakCurrent: 2,
+      streakBest: 2,
+      lastChoreDate: '2026-06-10',
+      badges: {}
+    };
+
+    // Submitted Thu 2026-06-11 at 20:30 CDT, approved Fri 2026-06-12 morning
+    const thuNight = zonedDateTimeToUtcMs('2026-06-11', '20:30', tz)!;
+    const nextMorningResult = computeKidStreakWithClaims(
+      baseKid,
+      {
+        c_thu: {
+          id: 'c_thu',
+          choreId: 'chore_1',
+          periodKey: '2026-06-11',
+          kidId: 'maya',
+          status: 'approved',
+          submittedAt: thuNight,
+          resolvedAt: zonedDateTimeToUtcMs('2026-06-12', '07:30', tz)!
+        }
+      },
+      tz,
+      '2026-06-11'
+    );
+    expect(nextMorningResult).toMatchObject({
+      streakCurrent: 3,
+      streakBest: 3,
+      lastChoreDate: '2026-06-11'
+    });
+
+    // Out-of-order healing: Tuesday 2026-06-12 approved before Monday 2026-06-11
+    const healed = computeKidStreakWithClaims(
+      { ...baseKid, streakCurrent: 1, streakBest: 2, lastChoreDate: '2026-06-12' },
+      {
+        c_sun: {
+          id: 'c_sun',
+          choreId: 'chore_1',
+          periodKey: '2026-06-10',
+          kidId: 'maya',
+          status: 'approved',
+          submittedAt: zonedDateTimeToUtcMs('2026-06-10', '18:00', tz)!
+        },
+        c_sat: {
+          id: 'c_sat',
+          choreId: 'chore_1',
+          periodKey: '2026-06-09',
+          kidId: 'maya',
+          status: 'approved',
+          submittedAt: zonedDateTimeToUtcMs('2026-06-09', '18:00', tz)!
+        },
+        c_mon: {
+          id: 'c_mon',
+          choreId: 'chore_1',
+          periodKey: '2026-06-11',
+          kidId: 'maya',
+          status: 'approved',
+          submittedAt: zonedDateTimeToUtcMs('2026-06-11', '19:00', tz)!
+        },
+        c_tue: {
+          id: 'c_tue',
+          choreId: 'chore_1',
+          periodKey: '2026-06-12',
+          kidId: 'maya',
+          status: 'approved',
+          submittedAt: zonedDateTimeToUtcMs('2026-06-12', '17:00', tz)!
+        }
+      },
+      tz,
+      '2026-06-11'
+    );
+    expect(healed).toMatchObject({
+      streakCurrent: 4,
+      streakBest: 4,
+      lastChoreDate: '2026-06-12'
+    });
+  });
+
+  it('auto-deploys Streak Shields for saveable gaps, caps earned shields at 2, and does not waste shields on huge gaps', () => {
+    const tz = 'America/Chicago';
+    const kid: KidProfile = {
+      id: 'maya',
+      name: 'Maya',
+      avatar: '🦊',
+      color: '#10b981',
+      streakCurrent: 5,
+      streakBest: 5,
+      streakShields: 1,
+      streakShieldLastMilestone: 0,
+      lastChoreDate: '2026-06-10',
+      badges: {}
+    };
+
+    // Missed 3 unpaused days with only 1 shield -> streak resets to 1, shield is NOT wasted
+    const bigGap = computeKidStreakWithClaims(kid, {}, tz, '2026-06-14');
+    expect(bigGap.streakCurrent).toBe(1);
+    expect(bigGap.streakShields).toBe(1);
+    expect(bigGap.shieldUsedDates).toBeUndefined();
+
+    // Already holding max 2 shields at day 6 -> day 7 stays capped at 2
+    const capped = computeKidStreakWithClaims(
+      { ...kid, streakCurrent: 6, streakBest: 6, streakShields: 2, streakShieldLastMilestone: 0 },
+      {},
+      tz,
+      '2026-06-11'
+    );
+    expect(capped.streakCurrent).toBe(7);
+    expect(capped.streakShields).toBe(2);
+    expect(capped.streakShieldLastMilestone).toBe(7);
+    expect(capped.shieldEarned).toBeUndefined();
   });
 });

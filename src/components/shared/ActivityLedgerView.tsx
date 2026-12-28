@@ -214,6 +214,7 @@ export function ActivityLedgerView({ data, role, kidId, adapter }: ActivityLedge
                   <div className="row-meta">
                     {role === 'parent' && kid ? `${kid.avatar} ${kid.name} · ` : ''}
                     {meta.label} · {formatRelativeTime(entry.createdAt)}
+                    {role === 'parent' && entry.actorLabel ? ` · by ${entry.actorLabel}` : ''}
                   </div>
                 </div>
               </div>

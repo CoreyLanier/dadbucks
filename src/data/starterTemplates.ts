@@ -188,6 +188,8 @@ export const STARTER_CHORES: StarterChoreTemplate[] = [
   {
     title: 'Morning Launch',
     description: 'Make bed, get dressed, brush teeth, and put pajamas away.',
+    checklist: ['Make bed', 'Get dressed', 'Brush teeth', 'Put pajamas away'],
+    routineSlot: 'morning',
     icon: '🛏️',
     valueDb: 1,
     assignmentType: 'everyone',
@@ -200,6 +202,8 @@ export const STARTER_CHORES: StarterChoreTemplate[] = [
   {
     title: 'Bedtime Reset',
     description: 'Brush teeth, dirty clothes in hamper, shoes in entryway, and 5-min floor tidy.',
+    checklist: ['Brush teeth', 'Dirty clothes in hamper', 'Shoes neatly in entryway', '5-minute floor tidy'],
+    routineSlot: 'bedtime',
     icon: '🪥',
     valueDb: 1,
     assignmentType: 'everyone',
@@ -212,6 +216,8 @@ export const STARTER_CHORES: StarterChoreTemplate[] = [
   {
     title: 'School Unpack & Reading/Homework',
     description: 'Unpack backpack/lunchbox and finish homework or 15-20 min reading.',
+    checklist: ['Empty backpack & lunchbox', 'Finish homework or 15-20 min reading'],
+    routineSlot: 'after_school',
     icon: '📚',
     valueDb: 2,
     assignmentType: 'everyone',
@@ -227,6 +233,7 @@ export const STARTER_CHORES: StarterChoreTemplate[] = [
   {
     title: 'Dishwasher & Kitchen Counters',
     description: 'Load/unload dishwasher and wipe kitchen counters clean (Sun, Mon, Wed, Fri).',
+    checklist: ['Unload clean dishes', 'Load dirty dishes from sink', 'Wipe down kitchen counters'],
     icon: '🍽️',
     valueDb: 5,
     assignmentType: 'specific',
@@ -269,6 +276,7 @@ export const STARTER_CHORES: StarterChoreTemplate[] = [
   {
     title: 'Own Laundry, Room Vacuum & Sink',
     description: 'Wash, fold, and put away own clothes, vacuum bedroom, and wipe bathroom sink.',
+    checklist: ['Wash & dry clothes', 'Fold and put away laundry', 'Vacuum bedroom floor', 'Wipe bathroom sink'],
     icon: '🧺',
     valueDb: 8,
     assignmentType: 'specific',
@@ -325,6 +333,7 @@ export const STARTER_CHORES: StarterChoreTemplate[] = [
   {
     title: 'Weekend Bedroom & Toy Reset',
     description: 'Sort toys & books into bins, clear floor, dust low shelves, and help strip sheets.',
+    checklist: ['Put toys & books into bins', 'Clear everything off the floor', 'Dust low shelves', 'Help strip bed sheets'],
     icon: '🧸',
     valueDb: 7,
     assignmentType: 'specific',

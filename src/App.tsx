@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { AppShell, type NavItem } from './components/layout/AppShell';
 import { AuthGate } from './components/layout/AuthGate';
+import { KioskOverlay } from './components/layout/KioskOverlay';
 import { KidChoresView } from './components/kid/KidChoresView';
 import { KidHomeView } from './components/kid/KidHomeView';
 import { KidRewardsView } from './components/kid/KidRewardsView';
@@ -335,6 +336,82 @@ export function App() {
     setNotifsOpen(false);
   };
 
+  // Auto-return to Kiosk Kid Switcher after 2 minutes of inactivity when Parent is unlocked in Kiosk Mode
+  useEffect(() => {
+    if (!session?.kioskMode || !session.kioskParentUnlocked) return;
+    const IDLE_MS = 2 * 60_000;
+    let timer = window.setTimeout(() => {
+      const locked: SessionState = {
+        ...session,
+        role: 'kid',
+        kidId: undefined,
+        kioskParentUnlocked: false
+      };
+      saveSession(locked);
+      setSession(locked);
+      setSettingsOpen(false);
+      setNotifsOpen(false);
+      setActiveTab('home');
+      showToast('Kiosk auto-locked back to Kid Switcher.');
+    }, IDLE_MS);
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const locked: SessionState = {
+          ...session,
+          role: 'kid',
+          kidId: undefined,
+          kioskParentUnlocked: false
+        };
+        saveSession(locked);
+        setSession(locked);
+        setSettingsOpen(false);
+        setNotifsOpen(false);
+        setActiveTab('home');
+        showToast('Kiosk auto-locked back to Kid Switcher.');
+      }, IDLE_MS);
+    };
+    window.addEventListener('pointerdown', reset);
+    window.addEventListener('keydown', reset);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', reset);
+      window.removeEventListener('keydown', reset);
+    };
+  }, [session, showToast]);
+
+  const handleLaunchKiosk = () => {
+    if (!session) return;
+    const next: SessionState = {
+      ...session,
+      role: 'kid',
+      kidId: undefined,
+      kioskMode: true,
+      kioskParentUnlocked: false
+    };
+    saveSession(next);
+    setSession(next);
+    setSettingsOpen(false);
+    setNotifsOpen(false);
+    setActiveTab('home');
+  };
+
+  const handleReturnToKioskSwitcher = () => {
+    if (!session) return;
+    const next: SessionState = {
+      ...session,
+      role: 'kid',
+      kidId: undefined,
+      kioskMode: true,
+      kioskParentUnlocked: false
+    };
+    saveSession(next);
+    setSession(next);
+    setSettingsOpen(false);
+    setNotifsOpen(false);
+    setActiveTab('home');
+  };
+
   const handleDemoSwitchRole = (role: 'parent' | 'kid', kidId?: string) => {
     const next: SessionState = {
       mode: 'demo',
@@ -388,6 +465,52 @@ export function App() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  // Family Shared-Tablet Kiosk Switcher
+  if (session.kioskMode && !session.kioskParentUnlocked && !session.kidId) {
+    return (
+      <KioskOverlay
+        roomId={session.roomId}
+        data={roomData}
+        onSelectKid={(kidId) => {
+          const next: SessionState = {
+            ...session,
+            role: 'kid',
+            kidId,
+            kioskMode: true,
+            kioskParentUnlocked: false
+          };
+          saveSession(next);
+          setSession(next);
+          setActiveTab('home');
+        }}
+        onUnlockParent={() => {
+          const next: SessionState = {
+            ...session,
+            role: 'parent',
+            kidId: undefined,
+            kioskMode: true,
+            kioskParentUnlocked: true
+          };
+          saveSession(next);
+          setSession(next);
+          setActiveTab('home');
+        }}
+        onExitKiosk={() => {
+          const next: SessionState = {
+            ...session,
+            role: 'parent',
+            kidId: undefined,
+            kioskMode: false,
+            kioskParentUnlocked: false
+          };
+          saveSession(next);
+          setSession(next);
+          setActiveTab('home');
+        }}
+      />
     );
   }
 
@@ -463,6 +586,33 @@ export function App() {
       }}
       onOpenSettings={session.role === 'parent' ? () => setSettingsOpen(true) : undefined}
       onLock={handleLock}
+      onSwitchKiosk={session.kioskMode ? handleReturnToKioskSwitcher : undefined}
+      kioskReturnLabel={session.kioskMode && session.kioskParentUnlocked ? 'Return to Kiosk' : 'Switch Kid'}
+      pendingQueueCount={adapter.getDiagnostics().pendingQueueCount}
+      onSyncQueueNow={
+        adapter.syncNow
+          ? async () => {
+              const res = await adapter.syncNow!();
+              if (res && res.failed.length > 0) {
+                showToast(
+                  `Synced ${res.synced}, ${res.failed.length} failed — review or discard conflicts.`,
+                  'error'
+                );
+              } else {
+                showToast('All queued changes synced!');
+              }
+            }
+          : undefined
+      }
+      onListQueue={adapter.listQueuedMutations ? () => adapter.listQueuedMutations!() : undefined}
+      onDiscardQueueItem={
+        adapter.discardQueuedMutation
+          ? async (id) => {
+              await adapter.discardQueuedMutation!(id);
+              showToast('Queued item discarded.');
+            }
+          : undefined
+      }
       navItems={navItems}
       activeTab={activeTab}
       onTabChange={setActiveTab}
@@ -516,6 +666,7 @@ export function App() {
           snapshots={snapshots}
           adapter={adapter}
           onClose={() => setSettingsOpen(false)}
+          onLaunchKiosk={handleLaunchKiosk}
         />
       )}
 
@@ -525,6 +676,27 @@ export function App() {
           role={session.role}
           kidId={activeKidId}
           previousLastReadAt={modalPrevReadAt}
+          onSelectAlert={(alert) => {
+            if (session.role === 'parent') {
+              if (alert.type === 'bonus' || alert.type === 'fine') {
+                setActiveTab('ledger');
+              } else {
+                setActiveTab('home');
+              }
+            } else {
+              if (alert.type === 'chore_approved' || alert.type === 'chore_rejected') {
+                setActiveTab('chores');
+              } else if (
+                alert.type === 'redemption_approved' ||
+                alert.type === 'redemption_fulfilled' ||
+                alert.type === 'redemption_declined'
+              ) {
+                setActiveTab('home');
+              } else {
+                setActiveTab('ledger');
+              }
+            }
+          }}
           onClose={() => setNotifsOpen(false)}
         />
       )}

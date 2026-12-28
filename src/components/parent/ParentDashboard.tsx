@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Inbox, Minus, Plus, RotateCcw, ShoppingBag, Users, X } from 'lucide-react';
+import { Check, Inbox, Minus, PauseCircle, PlayCircle, Plus, RotateCcw, ShoppingBag, Users, X } from 'lucide-react';
 import { computeKidBalances } from '../../engine/balances';
 import { evaluateDeadline } from '../../engine/chores';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
@@ -29,6 +29,16 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
   const [reviewMode, setReviewMode] = useState<'approve' | 'reject'>('approve');
   const [reviewDb, setReviewDb] = useState('0');
   const [reviewNote, setReviewNote] = useState('');
+
+  // Family Streak Pause (Vacation / Sick Day) modal
+  const [pauseModalOpen, setPauseModalOpen] = useState(false);
+  const [pauseReason, setPauseReason] = useState('');
+  const [pauseBusy, setPauseBusy] = useState(false);
+
+  // Co-Parent Handoff Note state
+  const [handoffEditing, setHandoffEditing] = useState(false);
+  const [handoffDraft, setHandoffDraft] = useState(data.settings.parentHandoffNote ?? '');
+  const [batchBusy, setBatchBusy] = useState(false);
 
   const pendingClaims = Object.values(data.choreClaims)
     .filter((c) => c.status === 'pending_approval')
@@ -94,10 +104,14 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
     try {
       const res = await adapter.resolveChoreClaim(claim.id, 'approve', { awardedDb: awarded });
       fireConfetti();
+      const badgeSuffix =
+        res.newBadges.length > 0 ? ` Unlocked ${res.newBadges.length} badge!` : '';
       showToast(
-        res.newBadges.length > 0
-          ? `Approved (+${awarded} DB) & unlocked ${res.newBadges.length} badge!`
-          : `Approved! +${awarded} DB credited.`
+        awarded === 0
+          ? `Approved! Family habit recorded.${badgeSuffix}`
+          : res.newBadges.length > 0
+            ? `Approved (+${awarded} DB) & unlocked ${res.newBadges.length} badge!`
+            : `Approved! +${awarded} DB credited.`
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Approval failed', 'error');
@@ -159,6 +173,65 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
     }
   };
 
+  const handleToggleStreakPause = async (enable: boolean, reasonText?: string) => {
+    setPauseBusy(true);
+    try {
+      await adapter.setStreakPause(enable, reasonText);
+      showToast(
+        enable
+          ? '🏖️ Family Streak Pause enabled — streaks are protected!'
+          : '🔥 Streaks resumed right where everyone left off!'
+      );
+      setPauseModalOpen(false);
+      setPauseReason('');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update streak pause', 'error');
+    } finally {
+      setPauseBusy(false);
+    }
+  };
+
+  const pendingClaimsTotalDb = pendingClaims.reduce((sum, c) => {
+    const ch = data.chores[c.choreId];
+    return sum + (ch ? evaluateDeadline(ch, c.submittedAt ?? Date.now(), data.settings.timeZone).effectiveValueDb : 1);
+  }, 0);
+
+  const handleBatchApprove = async () => {
+    if (pendingClaims.length === 0) return;
+    setBatchBusy(true);
+    try {
+      const res = await adapter.batchApproveClaims(pendingClaims.map((c) => c.id));
+      fireConfetti();
+      showToast(
+        `Approved ${res.approvedCount} chores (+${res.totalDb} DB)${
+          res.newBadgesCount > 0 ? ` · ${res.newBadgesCount} badges!` : '!'
+        }`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Batch approve failed', 'error');
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleSaveHandoff = async () => {
+    try {
+      await adapter.updateParentHandoffNote(handoffDraft);
+      setHandoffEditing(false);
+      showToast('Co-parent handoff note saved!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save note', 'error');
+    }
+  };
+
+  const REDO_CHIPS = [
+    'Check the floor',
+    'Dirty clothes in hamper',
+    'Almost there — finish last step!',
+    'Wipe counters too',
+    'Double-check checklist'
+  ];
+
   return (
     <div>
       <div className="treasury-kpi-strip" aria-label="Family treasury summary">
@@ -186,6 +259,28 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
           </h2>
           <p className="section-sub">Whole-number balances &amp; quick adjustments.</p>
         </div>
+        {data.settings.streakPauseActive ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-gold"
+            disabled={pauseBusy}
+            onClick={() => handleToggleStreakPause(false)}
+          >
+            <PlayCircle size={14} aria-hidden="true" /> Resume Streaks
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={pauseBusy}
+            onClick={() => {
+              setPauseReason('');
+              setPauseModalOpen(true);
+            }}
+          >
+            <PauseCircle size={14} aria-hidden="true" /> Vacation Pause
+          </button>
+        )}
       </div>
 
       <div className="grid-2 mb-3">
@@ -199,7 +294,7 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                   <div style={{ minWidth: 0 }}>
                     <div className="font-bold">{kid.name}</div>
                     <div className="text-xs text-muted">
-                      {kid.streakCurrent}d streak · {b.weeklyChoresCompleted} chores/wk
+                      {kid.streakCurrent}d streak · 🛡️ {kid.streakShields ?? 0}/2 · {b.weeklyChoresCompleted} chores/wk
                     </div>
                   </div>
                 </div>
@@ -257,6 +352,76 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
           </h2>
           <p className="section-sub">Verify chores, fulfill rewards, and review requests.</p>
         </div>
+        {pendingClaims.length >= 2 && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={batchBusy}
+            onClick={handleBatchApprove}
+          >
+            <Check size={14} aria-hidden="true" />{' '}
+            {batchBusy
+              ? 'Approving...'
+              : `Approve All Chores (${pendingClaims.length} · +${pendingClaimsTotalDb} DB)`}
+          </button>
+        )}
+      </div>
+
+      <div className="handoff-card mb-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="font-bold text-xs">Co-Parent Handoff Note (Parents Only)</div>
+          {!handoffEditing && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setHandoffDraft(data.settings.parentHandoffNote ?? '');
+                setHandoffEditing(true);
+              }}
+            >
+              {data.settings.parentHandoffNote ? 'Edit' : 'Add Note'}
+            </button>
+          )}
+        </div>
+        {handoffEditing ? (
+          <div className="mt-2">
+            <textarea
+              rows={2}
+              maxLength={400}
+              placeholder="e.g. Promised Leo ice cream Saturday if bedroom stays clean."
+              value={handoffDraft}
+              onChange={(e) => setHandoffDraft(e.target.value)}
+            />
+            <div className="flex gap-2 mt-2">
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveHandoff}>
+                Save Note
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setHandoffEditing(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : data.settings.parentHandoffNote ? (
+          <div className="mt-1">
+            <div className="text-sm">{data.settings.parentHandoffNote}</div>
+            {data.settings.parentHandoffUpdatedBy && (
+              <div className="text-xs text-muted mt-1">
+                Updated by {data.settings.parentHandoffUpdatedBy}
+                {data.settings.parentHandoffUpdatedAt
+                  ? ` · ${formatRelativeTime(data.settings.parentHandoffUpdatedAt)}`
+                  : ''}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="text-xs text-muted mt-1">
+            Share quick notes between parents (promises, exceptions, chore reminders).
+          </div>
+        )}
       </div>
 
       {totalQueue === 0 ? (
@@ -280,7 +445,14 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                     </div>
                     {claim.kidNote && <div className="row-meta">“{claim.kidNote}”</div>}
                     <div className="row-pills">
-                      <span className="pill pill-emerald db-mono">+{formatDb(suggested)}</span>
+                      <span className="pill pill-emerald db-mono">
+                        {suggested === 0 ? 'Family Habit ✓' : `+${formatDb(suggested)}`}
+                      </span>
+                      {claim.completedSteps && claim.completedSteps.length > 0 && (
+                        <span className="pill pill-blue">
+                          ✓ {claim.completedSteps.filter(Boolean).length}/{claim.completedSteps.length} steps
+                        </span>
+                      )}
                       {deadline && deadline.bonusAppliedDb > 0 && (
                         <span className="pill pill-gold db-mono">+{deadline.bonusAppliedDb} early</span>
                       )}
@@ -523,6 +695,20 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                 <label>
                   {reviewMode === 'approve' ? 'Praise / Note (optional)' : 'Feedback for your child'}
                 </label>
+                {reviewMode === 'reject' && (
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {REDO_CHIPS.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        className={`filter-pill ${reviewNote === chip ? 'active' : ''}`}
+                        onClick={() => setReviewNote(chip)}
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   placeholder={
                     reviewMode === 'approve'
@@ -544,6 +730,71 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
                 onClick={submitClaimReview}
               >
                 {reviewMode === 'approve' ? 'Approve Chore' : 'Send Back'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pauseModalOpen && (
+        <div className="modal-backdrop" onClick={() => setPauseModalOpen(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Enable family streak pause"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">🏖️ Family Streak Pause</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setPauseModalOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="hint-box">
+                Pause daily streaks during travel, sick days, or family breaks. Kids keep their
+                streaks without burning Streak Shields, and can still submit chores anytime.
+              </div>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {['Family Vacation', 'Sick Day', 'Holiday Break', 'Weekend Trip'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={`filter-pill ${pauseReason === preset ? 'active' : ''}`}
+                    onClick={() => setPauseReason(preset)}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <div className="field">
+                <label>Reason (optional — shown on family banner)</label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  placeholder="e.g. Camping Trip"
+                  value={pauseReason}
+                  onChange={(e) => setPauseReason(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn" onClick={() => setPauseModalOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={pauseBusy}
+                onClick={() => handleToggleStreakPause(true, pauseReason)}
+              >
+                {pauseBusy ? 'Saving...' : 'Pause Streaks Now'}
               </button>
             </div>
           </div>

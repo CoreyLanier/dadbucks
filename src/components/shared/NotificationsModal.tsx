@@ -1,19 +1,35 @@
 import { useEffect, useState } from 'react';
-import { Bell, Check, X } from 'lucide-react';
+import { Bell, Check, ChevronRight, Volume2, Vibrate, X } from 'lucide-react';
 import { formatRelativeTime } from '../../engine/normalize';
 import type { AlertEvent, Role } from '../../types/dadbucks';
 import {
+  getFeedbackPrefs,
   getNotificationPermissionState,
+  setFeedbackPrefs,
   showBrowserNotification,
   type NotificationPermissionState
 } from '../../utils/celebrate';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 
 interface NotificationsModalProps {
   alerts: AlertEvent[];
   role: Role;
   kidId?: string;
   previousLastReadAt?: number;
+  onSelectAlert?: (alert: AlertEvent) => void;
   onClose: () => void;
+}
+
+type AlertFilter = 'all' | 'unread' | 'chores' | 'rewards';
+
+function isToday(ts: number): boolean {
+  const now = new Date();
+  const d = new Date(ts);
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
 }
 
 export function NotificationsModal({
@@ -21,12 +37,17 @@ export function NotificationsModal({
   role,
   kidId,
   previousLastReadAt = 0,
+  onSelectAlert,
   onClose
 }: NotificationsModalProps) {
   const [perm, setPerm] = useState<NotificationPermissionState>(() =>
     getNotificationPermissionState()
   );
   const [testSent, setTestSent] = useState(false);
+  const [filter, setFilter] = useState<AlertFilter>('all');
+  const [prefs, setPrefs] = useState(() => getFeedbackPrefs());
+
+  useEscapeKey(onClose);
 
   useEffect(() => {
     const syncPermission = () => setPerm(getNotificationPermissionState());
@@ -54,11 +75,26 @@ export function NotificationsModal({
     };
   }, []);
 
-  const visibleAlerts = alerts.filter((a) => {
-    if (a.targetRole === 'all') return true;
-    if (role === 'parent') return a.targetRole === 'parent';
-    return a.targetRole === 'kid' && a.kidId === kidId;
-  });
+  const visibleAlerts = alerts
+    .filter((a) => {
+      if (a.targetRole === 'all') return true;
+      if (role === 'parent') return a.targetRole === 'parent';
+      return a.targetRole === 'kid' && a.kidId === kidId;
+    })
+    .filter((a) => {
+      if (filter === 'unread') return previousLastReadAt > 0 && a.createdAt > previousLastReadAt;
+      if (filter === 'chores') {
+        return a.type.includes('chore') || a.type === 'bounty_claimed';
+      }
+      if (filter === 'rewards') {
+        return a.type.includes('redemption') || a.type.includes('request');
+      }
+      return true;
+    })
+    .slice(0, 30);
+
+  const todayAlerts = visibleAlerts.filter((a) => isToday(a.createdAt));
+  const earlierAlerts = visibleAlerts.filter((a) => !isToday(a.createdAt));
 
   const requestBrowserPermission = async () => {
     if (typeof Notification === 'undefined') return;
@@ -80,6 +116,44 @@ export function NotificationsModal({
     });
     setTestSent(true);
     window.setTimeout(() => setTestSent(false), 2500);
+  };
+
+  const renderAlertRow = (alert: AlertEvent) => {
+    const isNew = previousLastReadAt > 0 && alert.createdAt > previousLastReadAt;
+    const icon = alert.celebrate
+      ? '🎉'
+      : alert.type === 'fine'
+        ? '⚠️'
+        : alert.type.includes('redemption')
+          ? '🎁'
+          : alert.type === 'streak_pause'
+            ? '🏖️'
+            : '✨';
+
+    return (
+      <button
+        key={alert.id}
+        type="button"
+        className="alert-action-row"
+        onClick={() => {
+          onSelectAlert?.(alert);
+          onClose();
+        }}
+      >
+        <div className="row-main" style={{ flex: 1, minWidth: 0 }}>
+          <div className="row-icon">{icon}</div>
+          <div style={{ textAlign: 'left', minWidth: 0 }}>
+            <div className="row-title flex items-center gap-2 flex-wrap">
+              <span>{alert.title}</span>
+              {isNew && <span className="pill pill-emerald">New</span>}
+            </div>
+            <div className="row-meta">{alert.body}</div>
+            <div className="text-xs text-muted mt-1">{formatRelativeTime(alert.createdAt)}</div>
+          </div>
+        </div>
+        {onSelectAlert && <ChevronRight size={16} className="text-muted" aria-hidden="true" />}
+      </button>
+    );
   };
 
   return (
@@ -125,11 +199,7 @@ export function NotificationsModal({
                 </button>
               )}
               {perm === 'granted' && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={handleSendTest}
-                >
+                <button type="button" className="btn btn-sm" onClick={handleSendTest}>
                   {testSent ? (
                     <>
                       <Check size={14} aria-hidden="true" /> Sent
@@ -140,39 +210,62 @@ export function NotificationsModal({
                 </button>
               )}
             </div>
+
+            <div className="flex items-center gap-2 flex-wrap mt-3">
+              <button
+                type="button"
+                className={`filter-pill ${prefs.sound ? 'active' : ''}`}
+                aria-pressed={prefs.sound}
+                onClick={() => setPrefs(setFeedbackPrefs({ sound: !prefs.sound }))}
+              >
+                <Volume2 size={13} aria-hidden="true" /> Sound {prefs.sound ? 'On' : 'Off'}
+              </button>
+              <button
+                type="button"
+                className={`filter-pill ${prefs.haptics ? 'active' : ''}`}
+                aria-pressed={prefs.haptics}
+                onClick={() => setPrefs(setFeedbackPrefs({ haptics: !prefs.haptics }))}
+              >
+                <Vibrate size={13} aria-hidden="true" /> Haptics {prefs.haptics ? 'On' : 'Off'}
+              </button>
+            </div>
+          </div>
+
+          <div className="filter-row mb-3">
+            {([
+              ['all', 'All'],
+              ['unread', 'New'],
+              ['chores', 'Chores'],
+              ['rewards', 'Rewards']
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`filter-pill ${filter === id ? 'active' : ''}`}
+                onClick={() => setFilter(id)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {visibleAlerts.length === 0 ? (
-            <div className="empty-state">No alerts yet. Activity will show up here in real time!</div>
+            <div className="empty-state">No matching alerts yet.</div>
           ) : (
-            visibleAlerts.slice(0, 20).map((alert) => {
-              const isNew = previousLastReadAt > 0 && alert.createdAt > previousLastReadAt;
-              return (
-                <div key={alert.id} className="list-row">
-                  <div className="row-main">
-                    <div className="row-icon">
-                      {alert.celebrate
-                        ? '🎉'
-                        : alert.type === 'fine'
-                          ? '⚠️'
-                          : alert.type.includes('redemption')
-                            ? '🎁'
-                            : '✨'}
-                    </div>
-                    <div>
-                      <div className="row-title flex items-center gap-2 flex-wrap">
-                        <span>{alert.title}</span>
-                        {isNew && <span className="pill pill-emerald">New</span>}
-                      </div>
-                      <div className="row-meta">{alert.body}</div>
-                      <div className="text-xs text-muted mt-2">
-                        {formatRelativeTime(alert.createdAt)}
-                      </div>
-                    </div>
-                  </div>
+            <div className="alert-groups">
+              {todayAlerts.length > 0 && (
+                <div className="mb-3">
+                  <div className="stat-label mb-2">Today</div>
+                  <div className="alert-list">{todayAlerts.map(renderAlertRow)}</div>
                 </div>
-              );
-            })
+              )}
+              {earlierAlerts.length > 0 && (
+                <div>
+                  <div className="stat-label mb-2">Earlier</div>
+                  <div className="alert-list">{earlierAlerts.map(renderAlertRow)}</div>
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

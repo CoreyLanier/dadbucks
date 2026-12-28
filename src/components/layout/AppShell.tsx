@@ -1,15 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Bell,
+  CloudUpload,
   Download,
   Lock,
   Moon,
   RotateCcw,
   Settings,
   Sun,
+  Trash2,
   WifiOff,
   X
 } from 'lucide-react';
+import { formatRelativeTime } from '../../engine/normalize';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import type { SyncStatus } from '../../services/dataAdapter';
 import type { RoomData, SessionState } from '../../types/dadbucks';
 
@@ -36,6 +40,14 @@ interface AppShellProps {
   onOpenNotifications: () => void;
   onOpenSettings?: () => void;
   onLock: () => void;
+  onSwitchKiosk?: () => void;
+  kioskReturnLabel?: string;
+  pendingQueueCount?: number;
+  onSyncQueueNow?: () => Promise<void>;
+  onListQueue?: () => Promise<
+    Array<{ id: string; createdAt: number; summary: string; lastError?: string }>
+  >;
+  onDiscardQueueItem?: (id: string) => Promise<void>;
   navItems: NavItem[];
   activeTab: string;
   onTabChange: (id: string) => void;
@@ -55,6 +67,12 @@ export function AppShell({
   onOpenNotifications,
   onOpenSettings,
   onLock,
+  onSwitchKiosk,
+  kioskReturnLabel,
+  pendingQueueCount = 0,
+  onSyncQueueNow,
+  onListQueue,
+  onDiscardQueueItem,
   navItems,
   activeTab,
   onTabChange,
@@ -66,6 +84,51 @@ export function AppShell({
   const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [dismissInstall, setDismissInstall] = useState(false);
+  const [dismissIosHint, setDismissIosHint] = useState(false);
+  const [queueModalOpen, setQueueModalOpen] = useState(false);
+  const [queueItems, setQueueItems] = useState<
+    Array<{ id: string; createdAt: number; summary: string; lastError?: string }>
+  >([]);
+  const [syncingQueue, setSyncingQueue] = useState(false);
+
+  useEscapeKey(() => setQueueModalOpen(false), queueModalOpen);
+
+  const isIosSafari =
+    typeof navigator !== 'undefined' &&
+    /iPad|iPhone|iPod/.test(navigator.userAgent) &&
+    !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
+
+  const openQueueModal = async () => {
+    setQueueModalOpen(true);
+    if (onListQueue) {
+      setQueueItems(await onListQueue());
+    }
+  };
+
+  const handleSyncQueue = async () => {
+    if (!onSyncQueueNow) return;
+    setSyncingQueue(true);
+    try {
+      await onSyncQueueNow();
+      if (onListQueue) {
+        setQueueItems(await onListQueue());
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  };
+
+  const handleDiscardQueue = async (id: string) => {
+    if (!onDiscardQueueItem) return;
+    await onDiscardQueueItem(id);
+    if (onListQueue) {
+      setQueueItems(await onListQueue());
+    }
+  };
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -104,7 +167,11 @@ export function AppShell({
   };
 
   return (
-    <div className="app-scaffold" data-role={session.role}>
+    <div
+      className="app-scaffold"
+      data-role={session.role}
+      data-kid-ui={activeKid?.uiMode === 'junior' ? 'junior' : 'standard'}
+    >
       <nav className="app-nav" aria-label="Main navigation">
         <div className="nav-brand">
           <div className="topbar-logo">{activeKid ? activeKid.avatar : settings.roomIcon}</div>
@@ -159,6 +226,16 @@ export function AppShell({
               </div>
             </div>
             <div className="topbar-actions">
+              {pendingQueueCount > 0 && onListQueue && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-gold"
+                  onClick={openQueueModal}
+                  title="View queued offline changes"
+                >
+                  <CloudUpload size={14} aria-hidden="true" /> {pendingQueueCount} queued
+                </button>
+              )}
               <button
                 type="button"
                 className="icon-btn"
@@ -193,6 +270,16 @@ export function AppShell({
                   aria-label="Open room settings"
                 >
                   <Settings size={20} />
+                </button>
+              )}
+              {onSwitchKiosk && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={onSwitchKiosk}
+                  title={kioskReturnLabel || 'Switch Kid'}
+                >
+                  {kioskReturnLabel || 'Switch'}
                 </button>
               )}
               <button
@@ -281,6 +368,33 @@ export function AppShell({
             </div>
           )}
 
+          {!installPrompt && isIosSafari && !isStandalone && !dismissIosHint && (
+            <div className="banner banner-blue">
+              <span className="text-sm">
+                <strong>Install Dadbucks:</strong> tap <strong>Share</strong> →{' '}
+                <strong>Add to Home Screen</strong> for full-screen &amp; offline access.
+              </span>
+              <button
+                type="button"
+                className="banner-close"
+                onClick={() => setDismissIosHint(true)}
+                aria-label="Dismiss iOS install hint"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          )}
+
+          {settings.streakPauseActive && (
+            <div className="banner banner-blue" role="status">
+              <span>
+                🏖️ <strong>Family Streak Pause</strong>
+                {settings.streakPauseReason ? ` (${settings.streakPauseReason})` : ''} — streaks are
+                safely protected!
+              </span>
+            </div>
+          )}
+
           {settings.bannerText && dismissedBanner !== settings.bannerText && (
             <div className={`banner banner-${settings.bannerStyle || 'emerald'}`}>
               <span>
@@ -300,6 +414,75 @@ export function AppShell({
           {children}
         </main>
       </div>
+
+      {queueModalOpen && (
+        <div className="modal-backdrop" onClick={() => setQueueModalOpen(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Offline sync queue"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title flex items-center gap-2">
+                <CloudUpload size={18} aria-hidden="true" /> Offline Sync Queue
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setQueueModalOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              {queueItems.length === 0 ? (
+                <div className="empty-state">All changes are synced!</div>
+              ) : (
+                queueItems.map((item) => (
+                  <div key={item.id} className="list-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="row-title text-sm">{item.summary}</div>
+                      <div className="row-meta">Queued {formatRelativeTime(item.createdAt)}</div>
+                      {item.lastError && (
+                        <div className="text-xs mt-1" style={{ color: 'var(--danger)' }}>
+                          Conflict / Error: {item.lastError}
+                        </div>
+                      )}
+                    </div>
+                    {onDiscardQueueItem && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={() => handleDiscardQueue(item.id)}
+                      >
+                        <Trash2 size={13} aria-hidden="true" /> Discard
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn" onClick={() => setQueueModalOpen(false)}>
+                Close
+              </button>
+              {onSyncQueueNow && queueItems.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={syncingQueue}
+                  onClick={handleSyncQueue}
+                >
+                  {syncingQueue ? 'Syncing...' : 'Sync Now'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

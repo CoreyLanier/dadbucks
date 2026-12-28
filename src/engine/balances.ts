@@ -34,6 +34,7 @@ export function computeKidBalances(
   let weeklySpentDb = 0;
   let weeklyChoresCompleted = 0;
   let totalChoresCompleted = 0;
+  const creditedClaimIds = new Set<string>();
 
   for (const entry of Object.values(data.ledger)) {
     if (entry.kidId !== kidId) continue;
@@ -49,6 +50,7 @@ export function computeKidBalances(
       if (entry.type === 'chore_earned') {
         totalChoresCompleted += 1;
         if (inThisWeek) weeklyChoresCompleted += 1;
+        if (entry.relatedId) creditedClaimIds.add(entry.relatedId);
       }
     } else {
       ledgerDb -= amt;
@@ -56,6 +58,17 @@ export function computeKidBalances(
         lifetimeSpentDb += amt;
         if (inThisWeek) weeklySpentDb += amt;
       }
+    }
+  }
+
+  // Count approved 0 DB graduated baseline habits (which skip money ledger rows)
+  for (const claim of Object.values(data.choreClaims)) {
+    if (claim.kidId !== kidId || claim.status !== 'approved') continue;
+    if (creditedClaimIds.has(claim.id)) continue;
+    totalChoresCompleted += 1;
+    const claimTs = claim.submittedAt ?? claim.resolvedAt ?? claim.claimedAt ?? 0;
+    if (claimTs > 0 && getRoomWeekKey(claimTs, timeZone) === currentWeekKey) {
+      weeklyChoresCompleted += 1;
     }
   }
 

@@ -1,11 +1,19 @@
-import type { BadgeId, KidProfile, RoomData } from '../types/dadbucks';
+import type { BadgeId, ChoreClaim, KidProfile, RoomData, RoomSettings } from '../types/dadbucks';
 import { computeKidBalances } from './balances';
-import { diffDateKeysInDays } from './chores';
+import { diffDateKeysInDays, getRoomDateKey, shiftDateKey } from './chores';
+
+export const MAX_STREAK_SHIELDS = 2;
+export const STREAK_SHIELD_INTERVAL = 7;
 
 export interface StreakUpdate {
   streakCurrent: number;
   streakBest: number;
   lastChoreDate: string;
+  streakShields?: number;
+  streakShieldDates?: string[];
+  streakShieldLastMilestone?: number;
+  shieldUsedDates?: string[];
+  shieldEarned?: boolean;
 }
 
 export function computeUpdatedStreak(kid: KidProfile, roomDateKey: string): StreakUpdate {
@@ -46,6 +54,208 @@ export function computeUpdatedStreak(kid: KidProfile, roomDateKey: string): Stre
     streakCurrent: 1,
     streakBest: Math.max(prevBest, 1),
     lastChoreDate: roomDateKey
+  };
+}
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Expands the room's saved `streakPauseDates` plus any currently active
+ * Family Vacation / Sick Pause range up through `upToDateKey`.
+ */
+export function getEffectivePausedDates(
+  settings: Pick<RoomSettings, 'streakPauseActive' | 'streakPauseStartedDate' | 'streakPauseDates'>,
+  upToDateKey: string
+): Set<string> {
+  const paused = new Set<string>();
+  for (const d of settings.streakPauseDates ?? []) {
+    if (DATE_KEY_RE.test(d)) paused.add(d);
+  }
+  if (
+    settings.streakPauseActive &&
+    settings.streakPauseStartedDate &&
+    DATE_KEY_RE.test(settings.streakPauseStartedDate) &&
+    DATE_KEY_RE.test(upToDateKey)
+  ) {
+    const span = diffDateKeysInDays(settings.streakPauseStartedDate, upToDateKey);
+    if (span >= 0) {
+      const capped = Math.min(span, 120);
+      for (let i = 0; i <= capped; i++) {
+        paused.add(shiftDateKey(settings.streakPauseStartedDate, i));
+      }
+    }
+  }
+  return paused;
+}
+
+export interface StreakClaimsOptions {
+  pausedDates?: Iterable<string>;
+}
+
+/**
+ * Computes a kid's chronological streak across all approved chore claims
+ * (using submission date so next-morning approvals never break yesterday's streak),
+ * bridging Family Pause dates and automatically deploying earned Streak Shields
+ * (1 earned per 7 consecutive streak days, max 2 held) when a short unpaused gap occurs.
+ */
+export function computeKidStreakWithClaims(
+  kid: KidProfile,
+  claims: Record<string, ChoreClaim>,
+  timeZone: string,
+  newDateKey?: string,
+  options?: StreakClaimsOptions
+): StreakUpdate {
+  const activeDates = new Set<string>();
+  const validNewDate = newDateKey && DATE_KEY_RE.test(newDateKey) ? newDateKey : undefined;
+
+  if (validNewDate) {
+    activeDates.add(validNewDate);
+  }
+
+  if (kid.lastChoreDate && DATE_KEY_RE.test(kid.lastChoreDate) && (kid.streakCurrent || 0) > 0) {
+    const tailLen = Math.min(365, Math.max(1, Math.round(kid.streakCurrent)));
+    for (let i = 0; i < tailLen; i++) {
+      activeDates.add(shiftDateKey(kid.lastChoreDate, -i));
+    }
+  }
+
+  for (const c of Object.values(claims)) {
+    if (c.kidId !== kid.id || c.status !== 'approved') continue;
+    const ts = c.submittedAt ?? c.resolvedAt ?? c.claimedAt;
+    if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+      activeDates.add(getRoomDateKey(ts, timeZone));
+    }
+  }
+
+  let nextShields = Math.min(
+    MAX_STREAK_SHIELDS,
+    Math.max(0, Math.round(Number(kid.streakShields) || 0))
+  );
+  const shieldDatesSet = new Set<string>();
+  for (const d of kid.streakShieldDates ?? []) {
+    if (DATE_KEY_RE.test(d)) shieldDatesSet.add(d);
+  }
+
+  if (activeDates.size === 0) {
+    return {
+      streakCurrent: Math.max(0, kid.streakCurrent || 0),
+      streakBest: Math.max(0, kid.streakBest || 0),
+      lastChoreDate: kid.lastChoreDate ?? '',
+      streakShields: nextShields,
+      streakShieldDates: Array.from(shieldDatesSet).sort(),
+      streakShieldLastMilestone: Math.max(0, kid.streakShieldLastMilestone || 0)
+    };
+  }
+
+  const pausedSet = new Set<string>();
+  if (options?.pausedDates) {
+    for (const d of options.pausedDates) {
+      if (DATE_KEY_RE.test(d)) pausedSet.add(d);
+    }
+  }
+
+  const bridgeDates = new Set<string>([...pausedSet, ...shieldDatesSet]);
+  const sorted = Array.from(activeDates).sort();
+  const latestDate = sorted[sorted.length - 1];
+  const shieldUsedDates: string[] = [];
+
+  // Auto-deploy Streak Shield(s) across the gap immediately preceding validNewDate (if saveable)
+  if (validNewDate && nextShields > 0) {
+    const prevActive = sorted.filter((d) => d < validNewDate).pop();
+    if (prevActive) {
+      const gapDays = diffDateKeysInDays(prevActive, validNewDate) - 1;
+      if (gapDays > 0 && gapDays <= 120) {
+        const unexcused: string[] = [];
+        for (let offset = 1; offset <= gapDays; offset++) {
+          const day = shiftDateKey(prevActive, offset);
+          if (!bridgeDates.has(day)) {
+            unexcused.push(day);
+          }
+        }
+        if (unexcused.length > 0 && unexcused.length <= nextShields) {
+          for (const d of unexcused) {
+            shieldDatesSet.add(d);
+            bridgeDates.add(d);
+            shieldUsedDates.push(d);
+          }
+          nextShields -= unexcused.length;
+        }
+      }
+    }
+  }
+
+  // Count active chore days in the unbroken chain ending at latestDate (bridging paused/shield dates)
+  let streakCurrent = 0;
+  let cursor = latestDate;
+  for (let steps = 0; steps < 730; steps++) {
+    if (activeDates.has(cursor)) {
+      streakCurrent += 1;
+      cursor = shiftDateKey(cursor, -1);
+    } else if (bridgeDates.has(cursor)) {
+      cursor = shiftDateKey(cursor, -1);
+    } else {
+      break;
+    }
+  }
+
+  // Compute longest active-day run across sorted dates (bridging paused/shield dates)
+  let maxRun = 1;
+  let currentRun = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    const gap = diffDateKeysInDays(prev, curr) - 1;
+    let bridged = true;
+    if (gap > 0) {
+      if (gap > 120) {
+        bridged = false;
+      } else {
+        for (let offset = 1; offset <= gap; offset++) {
+          if (!bridgeDates.has(shiftDateKey(prev, offset))) {
+            bridged = false;
+            break;
+          }
+        }
+      }
+    }
+    if (bridged) {
+      currentRun += 1;
+      if (currentRun > maxRun) maxRun = currentRun;
+    } else {
+      currentRun = 1;
+    }
+  }
+
+  // Award 1 Streak Shield per 7 consecutive streak days (max 2 held)
+  const milestone = Math.floor(streakCurrent / STREAK_SHIELD_INTERVAL) * STREAK_SHIELD_INTERVAL;
+  const rawPrevMilestone = Math.max(0, Math.round(Number(kid.streakShieldLastMilestone) || 0));
+  const effectivePrevMilestone = streakCurrent < rawPrevMilestone ? 0 : rawPrevMilestone;
+  let shieldEarned = false;
+  let nextLastMilestone = effectivePrevMilestone;
+
+  if (milestone >= STREAK_SHIELD_INTERVAL && milestone > effectivePrevMilestone) {
+    const increments = Math.floor((milestone - effectivePrevMilestone) / STREAK_SHIELD_INTERVAL);
+    const before = nextShields;
+    nextShields = Math.min(MAX_STREAK_SHIELDS, nextShields + increments);
+    shieldEarned = nextShields > before;
+    nextLastMilestone = milestone;
+  }
+
+  const trimmedShieldDates = Array.from(shieldDatesSet).sort();
+  const finalShieldDates =
+    trimmedShieldDates.length > 90
+      ? trimmedShieldDates.slice(trimmedShieldDates.length - 90)
+      : trimmedShieldDates;
+
+  return {
+    streakCurrent,
+    streakBest: Math.max(kid.streakBest || 0, maxRun, streakCurrent),
+    lastChoreDate: latestDate,
+    streakShields: nextShields,
+    streakShieldDates: finalShieldDates,
+    streakShieldLastMilestone: nextLastMilestone,
+    shieldUsedDates: shieldUsedDates.length > 0 ? shieldUsedDates : undefined,
+    shieldEarned: shieldEarned || undefined
   };
 }
 

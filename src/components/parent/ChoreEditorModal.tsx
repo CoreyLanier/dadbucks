@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Plus, Trash2, X } from 'lucide-react';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { CHORE_ICON_PRESETS, dayNameShort } from '../../data/starterTemplates';
 import type {
   Chore,
   ChoreAssignmentType,
   ChoreScheduleType,
   DeadlineMode,
-  RoomData
+  RoomData,
+  RoutineSlot
 } from '../../types/dadbucks';
 
 interface ChoreEditorModalProps {
@@ -19,6 +21,9 @@ interface ChoreEditorModalProps {
 export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditorModalProps) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
+  const [checklist, setChecklist] = useState<string[]>(initial?.checklist ?? []);
+  const [newStep, setNewStep] = useState('');
+  const [routineSlot, setRoutineSlot] = useState<RoutineSlot | ''>(initial?.routineSlot ?? '');
   const [icon, setIcon] = useState(initial?.icon ?? '🧹');
   const [valueDb, setValueDb] = useState(String(initial?.valueDb ?? 3));
   const [assignmentType, setAssignmentType] = useState<ChoreAssignmentType>(
@@ -44,6 +49,8 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEscapeKey(onClose);
+
   const toggleKid = (id: string) => {
     setAssignedKidIds((prev) =>
       prev.includes(id) ? prev.filter((k) => k !== id) : [...prev, id]
@@ -54,6 +61,17 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
     setDaysOfWeek((prev) =>
       prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()
     );
+  };
+
+  const addChecklistStep = () => {
+    const clean = newStep.trim().slice(0, 120);
+    if (!clean || checklist.length >= 12) return;
+    setChecklist((prev) => [...prev, clean]);
+    setNewStep('');
+  };
+
+  const removeChecklistStep = (idx: number) => {
+    setChecklist((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleSubmit = async () => {
@@ -74,6 +92,8 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
       setError('Choose a due date for this one-time deadline chore.');
       return;
     }
+    const parsedVal = parseInt(valueDb, 10);
+    const cleanValueDb = Number.isFinite(parsedVal) ? Math.max(0, parsedVal) : 0;
     setBusy(true);
     try {
       await onSave({
@@ -81,8 +101,10 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
         createdAt: initial?.createdAt,
         title: title.trim(),
         description: description.trim() || undefined,
+        checklist: checklist.length > 0 ? checklist : undefined,
+        routineSlot: routineSlot || undefined,
         icon,
-        valueDb: Math.max(1, parseInt(valueDb, 10) || 1),
+        valueDb: cleanValueDb,
         assignmentType,
         assignedKidIds: assignmentType === 'specific' ? assignedKidIds : [],
         scheduleType,
@@ -151,11 +173,16 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
               <label>Value (Dadbucks)</label>
               <input
                 type="number"
-                min={1}
+                min={0}
                 step={1}
                 value={valueDb}
                 onChange={(e) => setValueDb(e.target.value)}
               />
+              {(parseInt(valueDb, 10) === 0 || valueDb.trim() === '0') && (
+                <div className="text-xs text-muted mt-1">
+                  0 DB = Graduated Family Habit (tracks daily completion &amp; streaks without minting DB).
+                </div>
+              )}
             </div>
           </div>
 
@@ -167,6 +194,53 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
+          </div>
+
+          <div className="field">
+            <label>Sub-Task Checklist (optional — kids check off each step)</label>
+            {checklist.length > 0 && (
+              <div className="checklist-editor-list mb-2">
+                {checklist.map((step, idx) => (
+                  <div key={`${idx}-${step}`} className="checklist-editor-row">
+                    <span className="text-xs text-muted db-mono">{idx + 1}.</span>
+                    <span style={{ flex: 1 }} className="text-sm">
+                      {step}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Remove step ${step}`}
+                      onClick={() => removeChecklistStep(idx)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="e.g. Make bed, Brush teeth..."
+                maxLength={120}
+                value={newStep}
+                onChange={(e) => setNewStep(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addChecklistStep();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={addChecklistStep}
+                disabled={!newStep.trim() || checklist.length >= 12}
+              >
+                <Plus size={14} /> Add
+              </button>
+            </div>
           </div>
 
           <div className="form-row-2">
@@ -236,16 +310,30 @@ export function ChoreEditorModal({ data, initial, onSave, onClose }: ChoreEditor
             </div>
           )}
 
-          <div className="field">
-            <label>Deadline Mode</label>
-            <select
-              value={deadlineMode}
-              onChange={(e) => setDeadlineMode(e.target.value as DeadlineMode)}
-            >
-              <option value="none">No deadline</option>
-              <option value="soft">Soft (flags Overdue, still completable)</option>
-              <option value="hard">Hard (auto-expires when missed)</option>
-            </select>
+          <div className="form-row-2">
+            <div className="field">
+              <label>Deadline Mode</label>
+              <select
+                value={deadlineMode}
+                onChange={(e) => setDeadlineMode(e.target.value as DeadlineMode)}
+              >
+                <option value="none">No deadline</option>
+                <option value="soft">Soft (flags Overdue, still completable)</option>
+                <option value="hard">Hard (auto-expires when missed)</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Routine Runner Slot</label>
+              <select
+                value={routineSlot}
+                onChange={(e) => setRoutineSlot(e.target.value as RoutineSlot | '')}
+              >
+                <option value="">None (regular chore)</option>
+                <option value="morning">🚀 Morning Launch</option>
+                <option value="after_school">📚 After-School</option>
+                <option value="bedtime">🌙 Bedtime Reset</option>
+              </select>
+            </div>
           </div>
 
           {deadlineMode !== 'none' && (

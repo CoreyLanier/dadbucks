@@ -1,0 +1,61 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('Dadbucks mobile E2E smoke suite', () => {
+  test('Kid checklist submission -> Parent approve -> Ledger attribution', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Try Interactive Demo/i }).click();
+    await expect(page.getByText('Family Treasury')).toBeVisible();
+
+    // Switch to Leo (Junior Mode)
+    await page.locator('.demo-bar').getByRole('button', { name: /Leo/i }).click();
+    await page.locator('.app-nav').getByRole('button', { name: /Chores/i }).click();
+
+    // Complete Bedtime Reset checklist steps
+    const group = page.getByRole('group', { name: 'Bedtime Reset checklist' });
+    const checkboxes = group.getByRole('checkbox');
+    const count = await checkboxes.count();
+    expect(count).toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+      await checkboxes.nth(i).click();
+    }
+
+    const card = group.locator('xpath=ancestor::div[contains(@class,"card")][1]');
+    await card.getByRole('button', { name: /I Did It!/i }).click();
+    await page.getByRole('button', { name: /Confirm Done!/i }).click();
+    await expect(page.getByRole('button', { name: /Undo/i })).toBeVisible();
+
+    // Switch back to Parent, approve Bedtime Reset, verify Ledger attribution
+    await page.locator('.demo-bar').getByRole('button', { name: 'Parent' }).click();
+    const row = page.locator('.inbox-row', { hasText: 'Bedtime Reset' }).first();
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: /Approve/i }).click();
+
+    await page.locator('.app-nav').getByRole('button', { name: /Ledger/i }).click();
+    await expect(page.getByText(/by Parent \(Demo\)/i).first()).toBeVisible();
+  });
+
+  test('Shared-Tablet Kiosk Mode with 4-digit Parent PIN', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /Try Interactive Demo/i }).click();
+
+    // Set PIN 1234 and launch Family Kiosk Mode
+    await page.getByRole('button', { name: 'Open room settings' }).click();
+    await page.getByRole('tab', { name: /Family & Kiosk/i }).click();
+    await page.getByPlaceholder(/Set 4-digit PIN/i).fill('1234');
+    await page.getByRole('button', { name: 'Save PIN' }).click();
+    await page.getByRole('button', { name: 'Launch Family Kiosk' }).click();
+
+    await expect(page.getByText(/Who's checking in\?/i)).toBeVisible();
+    await page.getByRole('button', { name: /Maya/i }).click();
+    await expect(page.getByText(/Maya’s Dadbucks/i)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Switch Kid' }).click();
+    await expect(page.getByText(/Who's checking in\?/i)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Parent' }).click();
+    for (const d of ['1', '2', '3', '4']) {
+      await page.getByRole('dialog', { name: /Enter Parent PIN/i }).getByRole('button', { name: d, exact: true }).click();
+    }
+    await expect(page.getByText('Family Treasury')).toBeVisible();
+  });
+});

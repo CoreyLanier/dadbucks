@@ -5,6 +5,7 @@ import type {
   CloudSnapshot,
   CustomGoal,
   KidRequestType,
+  KidUiMode,
   LedgerEntry,
   LedgerEntryType,
   ParentAccessState,
@@ -55,8 +56,13 @@ export interface RoomDataAdapter {
 
   // Settings & Kids
   updateSettings(patch: Partial<RoomSettings>): Promise<void>;
+  setStreakPause(active: boolean, reason?: string): Promise<void>;
+  updateParentHandoffNote(note: string): Promise<void>;
   addKid(input: { name: string; avatar: string; color: string }): Promise<string>;
-  updateKidProfile(kidId: string, patch: { name?: string; avatar?: string; color?: string }): Promise<void>;
+  updateKidProfile(
+    kidId: string,
+    patch: { name?: string; avatar?: string; color?: string; uiMode?: KidUiMode }
+  ): Promise<void>;
   removeKid(kidId: string): Promise<void>;
 
   // Chores
@@ -64,18 +70,34 @@ export interface RoomDataAdapter {
   archiveChore(choreId: string, archived: boolean): Promise<void>;
   deleteChore(choreId: string): Promise<void>;
   claimBounty(choreId: string, kidId: string): Promise<void>;
-  submitChore(choreId: string, kidId: string, kidNote?: string): Promise<{ autoApproved: boolean; awardedDb?: number; newBadges: string[] }>;
+  submitChore(
+    choreId: string,
+    kidId: string,
+    kidNote?: string,
+    completedSteps?: boolean[]
+  ): Promise<{
+    autoApproved: boolean;
+    awardedDb?: number;
+    newBadges: string[];
+    shieldUsed?: boolean;
+    shieldEarned?: boolean;
+  }>;
   resolveChoreClaim(
     claimId: string,
     action: 'approve' | 'reject',
     options?: { awardedDb?: number; feedback?: string }
   ): Promise<{ newBadges: string[] }>;
+  batchApproveClaims(
+    claimIds: string[]
+  ): Promise<{ approvedCount: number; totalDb: number; newBadgesCount: number }>;
+  undoPendingChoreClaim(claimId: string, kidId: string): Promise<void>;
   parentDirectCompleteChore(choreId: string, kidId: string, awardedDb?: number, note?: string): Promise<{ newBadges: string[] }>;
 
   // Rewards & Redemptions
   upsertReward(reward: Omit<RewardItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }): Promise<string>;
   deleteReward(rewardId: string): Promise<void>;
   requestRedemption(rewardId: string, kidId: string, kidNote?: string): Promise<void>;
+  cancelPendingRedemption(redemptionId: string, kidId: string): Promise<void>;
   resolveRedemption(
     redemptionId: string,
     action: 'approve' | 'fulfill' | 'decline',
@@ -100,6 +122,7 @@ export interface RoomDataAdapter {
     amountDb: number;
     note: string;
   }): Promise<void>;
+  cancelPendingKidRequest(requestId: string, kidId: string): Promise<void>;
   resolveKidRequest(
     requestId: string,
     action: 'approve' | 'decline',
@@ -117,7 +140,11 @@ export interface RoomDataAdapter {
 
   // Alerts & Diagnostics
   getDiagnostics(): DiagnosticsInfo;
-  syncNow?(): Promise<void>;
+  syncNow?(): Promise<{ synced: number; failed: Array<{ id: string; error: string }> } | void>;
+  listQueuedMutations?(): Promise<
+    Array<{ id: string; createdAt: number; summary: string; lastError?: string }>
+  >;
+  discardQueuedMutation?(id: string): Promise<void>;
 
   // Device Pairing (Firebase Auth parent-approved kid devices)
   subscribeDevices?(

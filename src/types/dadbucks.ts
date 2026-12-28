@@ -1,5 +1,14 @@
 export type Role = 'parent' | 'kid';
 
+export type KidUiMode = 'standard' | 'junior';
+
+export type RoutineSlot = 'morning' | 'after_school' | 'bedtime';
+
+export interface ActorInfo {
+  uid?: string;
+  label?: string;
+}
+
 export type BannerStyle = 'emerald' | 'gold' | 'blue' | 'purple';
 
 export interface RoomSettings {
@@ -16,6 +25,14 @@ export interface RoomSettings {
   bannerIcon: string;
   bannerStyle: BannerStyle;
   fcmVapidKey?: string;
+  streakPauseActive?: boolean;
+  streakPauseReason?: string;
+  streakPauseStartedDate?: string; // YYYY-MM-DD in room time zone
+  streakPauseDates?: string[]; // sorted unique YYYY-MM-DD dates excused from streak breaks
+  kioskPinHash?: string; // SHA-256 hex hash of 4-digit Parent PIN for Shared-Tablet Kiosk Mode
+  parentHandoffNote?: string;
+  parentHandoffUpdatedBy?: string;
+  parentHandoffUpdatedAt?: number;
 }
 
 export type BadgeId =
@@ -42,11 +59,15 @@ export interface KidProfile {
   name: string;
   avatar: string;
   color: string;
+  uiMode?: KidUiMode;
   activeGoalId?: string;
   customGoal?: CustomGoal;
   streakCurrent: number;
   streakBest: number;
   lastChoreDate?: string; // YYYY-MM-DD in room time zone
+  streakShields?: number; // 0..2 earned every 7 consecutive streak days
+  streakShieldDates?: string[]; // YYYY-MM-DD dates bridged by a Streak Shield
+  streakShieldLastMilestone?: number; // highest 7-day streak multiple rewarded in current run
   badges: Record<string, number>; // BadgeId -> unlockedAt timestamp
 }
 
@@ -58,8 +79,10 @@ export interface Chore {
   id: string;
   title: string;
   description?: string;
+  checklist?: string[]; // optional ordered sub-steps for kids to check off
+  routineSlot?: RoutineSlot;
   icon: string;
-  valueDb: number; // whole-number integer >= 1
+  valueDb: number; // whole-number integer >= 0 (0 = graduated baseline family habit)
   assignmentType: ChoreAssignmentType;
   assignedKidIds: string[];
   scheduleType: ChoreScheduleType;
@@ -83,12 +106,15 @@ export interface ChoreClaim {
   kidId: string;
   status: ChoreClaimStatus;
   kidNote?: string;
+  completedSteps?: boolean[];
   parentFeedback?: string;
   claimedAt?: number;
   submittedAt?: number;
   resolvedAt?: number;
   awardedDb?: number;
   wasOnTime?: boolean;
+  actorUid?: string;
+  actorLabel?: string;
 }
 
 export type RewardCategory =
@@ -103,6 +129,8 @@ export interface RewardItem {
   id: string;
   title: string;
   description?: string;
+  checklist?: string[]; // optional ordered sub-steps for kids to check off
+  routineSlot?: RoutineSlot;
   icon: string;
   costDb: number; // whole-number integer >= 1
   category: RewardCategory;
@@ -130,6 +158,8 @@ export interface RedemptionRequest {
   createdAt: number;
   resolvedAt?: number;
   fulfilledAt?: number;
+  actorUid?: string;
+  actorLabel?: string;
 }
 
 export type KidRequestType = 'transfer' | 'iou';
@@ -145,6 +175,8 @@ export interface KidRequest {
   parentNote?: string;
   createdAt: number;
   resolvedAt?: number;
+  actorUid?: string;
+  actorLabel?: string;
 }
 
 export type LedgerEntryType =
@@ -168,6 +200,8 @@ export interface LedgerEntry {
   relatedId?: string;
   createdAt: number;
   createdBy: 'parent' | 'auto';
+  actorUid?: string;
+  actorLabel?: string;
 }
 
 export interface AlertEvent {
@@ -187,6 +221,7 @@ export interface AlertEvent {
     | 'request_approved'
     | 'request_declined'
     | 'badge_unlocked'
+    | 'streak_pause'
     | 'banner';
   targetRole: 'parent' | 'kid' | 'all';
   kidId?: string;
@@ -277,6 +312,8 @@ export interface SessionState {
   role: Role;
   kidId?: string;
   ownerEmail?: string | null;
+  kioskMode?: boolean;
+  kioskParentUnlocked?: boolean;
 }
 
 export interface KidBalances {

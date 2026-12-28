@@ -124,6 +124,12 @@ export function getEndOfWeekDateKey(nowMs: number, timeZone: string): string {
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 }
 
+export function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map((n) => parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
+  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+}
+
 export function diffDateKeysInDays(fromDateKey: string, toDateKey: string): number {
   const parse = (k: string) => {
     const [y, m, d] = k.split('-').map((n) => parseInt(n, 10));
@@ -193,7 +199,8 @@ export function evaluateDeadline(
   nowMs: number,
   timeZone: string
 ): DeadlineEvaluation {
-  const baseValue = Math.max(1, Math.round(chore.valueDb || 1));
+  const rawBase = Number(chore.valueDb);
+  const baseValue = Number.isFinite(rawBase) ? Math.max(0, Math.round(rawBase)) : 1;
   const onTimeBonus = Math.max(0, Math.round(chore.onTimeBonusDb || 0));
   const latePenalty = Math.max(0, Math.round(chore.latePenaltyDb || 0));
 

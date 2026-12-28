@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Award, Clock, Flame, HandCoins, Send, ShieldCheck, Target, X } from 'lucide-react';
+import { Award, Clock, Flame, HandCoins, Send, ShieldCheck, Target, Ticket, X } from 'lucide-react';
 import { BADGE_CATALOG } from '../../data/starterTemplates';
 import { computeKidBalances } from '../../engine/balances';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
-import type { RoomData } from '../../types/dadbucks';
+import type { RedemptionRequest, RoomData } from '../../types/dadbucks';
 import { useToast } from '../../context/ToastContext';
 
 interface KidHomeViewProps {
@@ -28,9 +28,11 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
   );
   const [reqAmt, setReqAmt] = useState('5');
   const [reqNote, setReqNote] = useState('');
+  const [activeTicket, setActiveTicket] = useState<RedemptionRequest | null>(null);
 
   if (!kid) return null;
 
+  const isJunior = kid.uiMode === 'junior';
   const balances = computeKidBalances(data, kidId, Date.now(), data.settings.timeZone);
   const siblings = data.kidOrder.filter((id) => id !== kidId && data.kids[id]);
 
@@ -45,12 +47,33 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
     : 0;
   const goalRemaining = activeGoal ? Math.max(0, activeGoal.targetDb - balances.availableDb) : 0;
 
-  const myPendingRedemptions = Object.values(data.redemptions).filter(
-    (r) => r.kidId === kidId && (r.status === 'pending' || r.status === 'approved')
+  const approvedTickets = Object.values(data.redemptions).filter(
+    (r) => r.kidId === kidId && r.status === 'approved'
+  );
+  const waitingRedemptions = Object.values(data.redemptions).filter(
+    (r) => r.kidId === kidId && r.status === 'pending'
   );
   const myPendingRequests = Object.values(data.requests).filter(
     (r) => r.fromKidId === kidId && r.status === 'pending'
   );
+
+  const handleCancelRedemption = async (red: RedemptionRequest) => {
+    try {
+      await adapter.cancelPendingRedemption(red.id, kidId);
+      showToast(`Cancelled "${red.rewardTitle}" — ${formatDb(red.costDb)} returned to your wallet!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not cancel request', 'error');
+    }
+  };
+
+  const handleCancelRequest = async (reqId: string) => {
+    try {
+      await adapter.cancelPendingKidRequest(reqId, kidId);
+      showToast('Request cancelled!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not cancel request', 'error');
+    }
+  };
 
   const saveCustomGoal = async () => {
     if (!customTitle.trim()) {
@@ -175,6 +198,14 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
                 {kid.streakCurrent} days
               </div>
               <div className="text-xs text-muted">Best streak: {kid.streakBest} days</div>
+              <div className="flex flex-wrap items-center gap-2 mt-2">
+                <span className="pill pill-blue" title="Auto-protects a missed day. Earn 1 every 7-day streak (max 2).">
+                  🛡️ {kid.streakShields ?? 0}/2 Shields
+                </span>
+                {data.settings.streakPauseActive && (
+                  <span className="pill pill-emerald">🏖️ Paused &amp; Safe</span>
+                )}
+              </div>
             </div>
             <div
               className="section-icon gold"
@@ -186,7 +217,7 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
           </div>
         </div>
 
-        {(data.settings.enableKidTransfers || data.settings.enableIouRequests) && (
+        {(data.settings.enableKidTransfers || (data.settings.enableIouRequests && !isJunior)) && (
           <div className="card" style={{ marginBottom: 0 }}>
             <div className="stat-label mb-2">Quick Actions</div>
             <div className="flex flex-wrap gap-2">
@@ -205,7 +236,7 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
                   <Send size={14} /> Send to Sibling
                 </button>
               )}
-              {data.settings.enableIouRequests && (
+              {data.settings.enableIouRequests && !isJunior && (
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -221,20 +252,48 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               )}
             </div>
             <div className="text-xs text-muted mt-2">
-              Both go through Parent approval first.
+              {isJunior ? 'Goes through Parent approval first.' : 'Both go through Parent approval first.'}
             </div>
           </div>
         )}
       </div>
 
+      {/* Active Approved Reward Tickets Wallet (KID-04) */}
+      {approvedTickets.length > 0 && (
+        <div className="card mb-3">
+          <div className="font-bold text-sm mb-2 flex items-center gap-2">
+            <Ticket size={16} color="var(--gold)" aria-hidden="true" /> My Active Tickets ({approvedTickets.length})
+          </div>
+          <div className="grid-2">
+            {approvedTickets.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="active-ticket-card"
+                onClick={() => setActiveTicket(t)}
+              >
+                <span className="active-ticket-icon" aria-hidden="true">
+                  {t.rewardIcon}
+                </span>
+                <div style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
+                  <div className="font-bold text-sm">{t.rewardTitle}</div>
+                  <div className="text-xs text-muted">Tap to show Parent &amp; use!</div>
+                </div>
+                <span className="pill pill-gold">Ready!</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Pending Requests Tracker */}
-      {(myPendingRedemptions.length > 0 || myPendingRequests.length > 0) && (
+      {(waitingRedemptions.length > 0 || myPendingRequests.length > 0) && (
         <div className="card">
           <div className="font-bold text-sm mb-2 flex items-center gap-2">
             <Clock size={16} color="var(--gold)" aria-hidden="true" /> Waiting on Parent
           </div>
-          {myPendingRedemptions.map((r) => (
-            <div key={r.id} className="list-row">
+          {waitingRedemptions.map((r) => (
+            <div key={r.id} className="list-row" style={{ flexWrap: 'wrap', gap: 6 }}>
               <div className="row-main items-center">
                 <div className="row-icon">{r.rewardIcon}</div>
                 <div>
@@ -244,13 +303,20 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
                   </div>
                 </div>
               </div>
-              <span className={`pill ${r.status === 'approved' ? 'pill-emerald' : 'pill-gold'}`}>
-                {r.status === 'approved' ? 'Approved!' : 'Held'}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="pill pill-gold">Held</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => handleCancelRedemption(r)}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           ))}
           {myPendingRequests.map((q) => (
-            <div key={q.id} className="list-row">
+            <div key={q.id} className="list-row" style={{ flexWrap: 'wrap', gap: 6 }}>
               <div className="row-main items-center">
                 <div className="row-icon">{q.type === 'transfer' ? '💸' : '🤝'}</div>
                 <div>
@@ -262,7 +328,16 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
                   <div className="row-meta">{q.note}</div>
                 </div>
               </div>
-              <span className="pill pill-purple">{formatDb(q.amountDb)}</span>
+              <div className="flex items-center gap-2">
+                <span className="pill pill-purple">{formatDb(q.amountDb)}</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => handleCancelRequest(q.id)}
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -422,6 +497,52 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               </button>
               <button type="button" className="btn btn-primary" onClick={submitKidRequest}>
                 Send Request
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {activeTicket && (
+        <div className="modal-backdrop" onClick={() => setActiveTicket(null)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Active ticket ${activeTicket.rewardTitle}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">🎟️ Active Reward Ticket</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setActiveTicket(null)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ textAlign: 'center' }}>
+              <div className="banknote-card" style={{ textAlign: 'center', marginBottom: 12 }}>
+                <div style={{ fontSize: '3rem' }}>{activeTicket.rewardIcon}</div>
+                <div className="font-bold" style={{ fontSize: '1.35rem', marginTop: 6 }}>
+                  {activeTicket.rewardTitle}
+                </div>
+                <div className="banknote-label mt-2">
+                  Approved for {kid.name} · {formatDb(activeTicket.costDb)} paid
+                </div>
+              </div>
+              <p className="text-sm text-muted">
+                Show this golden pass to a parent when you&apos;re ready to redeem it!
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={() => setActiveTicket(null)}
+              >
+                Done
               </button>
             </div>
           </div>

@@ -109,4 +109,60 @@ describe('balances engine', () => {
     expect(needRes.eligible).toBe(false);
     expect(needRes.missingDb).toBe(5);
   });
+
+  it('counts approved 0 DB baseline habit claims without double-counting paid chores', () => {
+    const now = Date.UTC(2026, 5, 10, 15, 0, 0);
+    const oldMs = Date.UTC(2026, 4, 1, 15, 0, 0);
+    const room = makeRoom({
+      ledger: {
+        l1: {
+          id: 'l1',
+          kidId: 'maya',
+          type: 'chore_earned',
+          amountDb: 5,
+          note: 'Dishwasher',
+          relatedId: 'paid_claim_1',
+          createdAt: now,
+          createdBy: 'parent'
+        }
+      },
+      choreClaims: {
+        paid_claim_1: {
+          id: 'paid_claim_1',
+          choreId: 'c1',
+          periodKey: '2026-06-10',
+          kidId: 'maya',
+          status: 'approved',
+          awardedDb: 5,
+          submittedAt: now,
+          resolvedAt: now
+        },
+        habit_this_week: {
+          id: 'habit_this_week',
+          choreId: 'h1',
+          periodKey: '2026-06-10',
+          kidId: 'maya',
+          status: 'approved',
+          awardedDb: 0,
+          submittedAt: now,
+          resolvedAt: now
+        },
+        habit_last_month: {
+          id: 'habit_last_month',
+          choreId: 'h1',
+          periodKey: '2026-05-01',
+          kidId: 'maya',
+          status: 'approved',
+          awardedDb: 0,
+          submittedAt: oldMs,
+          resolvedAt: oldMs
+        }
+      }
+    });
+
+    const b = computeKidBalances(room, 'maya', now, 'America/Chicago');
+    expect(b.ledgerDb).toBe(5);
+    expect(b.weeklyChoresCompleted).toBe(2); // paid_claim_1 + habit_this_week
+    expect(b.totalChoresCompleted).toBe(3); // + habit_last_month
+  });
 });

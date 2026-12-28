@@ -8,7 +8,7 @@ import {
   getRoomWeekKey,
   zonedDateTimeToUtcMs
 } from './chores';
-import { defaultSettings } from './normalize';
+import { defaultSettings, normalizeRoomData } from './normalize';
 import type { Chore, RoomData } from '../types/dadbucks';
 
 describe('chores engine', () => {
@@ -87,5 +87,34 @@ describe('chores engine', () => {
     const mayaBuckets = getChoresForKid(data, 'maya', now, tz);
     expect(mayaBuckets.myChores.map((c) => c.chore.id)).toEqual(['c1']);
     expect(mayaBuckets.bounties[0].claimedByOtherKidName).toBe('Leo');
+  });
+
+  it('preserves 0 DB graduated baseline habits across normalizeRoomData and evaluateDeadline', () => {
+    const habit: Chore = {
+      id: 'h1',
+      title: 'Brush Teeth',
+      icon: '🪥',
+      valueDb: 0,
+      assignmentType: 'everyone',
+      assignedKidIds: [],
+      scheduleType: 'daily',
+      deadlineMode: 'none',
+      autoApprove: true,
+      archived: false,
+      createdAt: 1
+    };
+
+    const normalized = normalizeRoomData({ chores: { h1: habit } });
+    expect(normalized.chores.h1.valueDb).toBe(0);
+
+    const evalNoDeadline = evaluateDeadline(normalized.chores.h1, Date.UTC(2026, 5, 10, 15), tz);
+    expect(evalNoDeadline.effectiveValueDb).toBe(0);
+
+    const evalSoft = evaluateDeadline(
+      { ...normalized.chores.h1, deadlineMode: 'soft', dueTime: '20:00' },
+      zonedDateTimeToUtcMs('2026-06-10', '18:00', tz)!,
+      tz
+    );
+    expect(evalSoft.effectiveValueDb).toBe(0);
   });
 });

@@ -431,3 +431,231 @@ describe('FirebaseRoomAdapter co-parent access', () => {
     unsub();
   });
 });
+
+describe('FirebaseRoomAdapter Phase 0 fixes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSet.mockResolvedValue(undefined);
+    mockUpdate.mockResolvedValue(undefined);
+    mockRemove.mockResolvedValue(undefined);
+    mockOnValue.mockReturnValue(() => {});
+  });
+
+  it('auto-approves 0 DB habits with streak and badge updates without writing a ledger row', async () => {
+    mockAuthState.currentUser = {
+      uid: 'kid-uid-1',
+      email: null,
+      isAnonymous: true
+    };
+    const adapter = new FirebaseRoomAdapter();
+    let alertsCb: ((snap: { val: () => unknown }) => void) | null = null;
+    mockOnValue.mockImplementation((targetRef: { path: string }, cb: (snap: unknown) => void) => {
+      if (targetRef.path.endsWith('/data')) {
+        cb({
+          exists: () => true,
+          val: () => ({
+            settings: { familyName: 'Test Family', timeZone: 'America/Chicago' },
+            kidOrder: ['maya'],
+            kids: {
+              maya: {
+                id: 'maya',
+                name: 'Maya',
+                avatar: '🦊',
+                color: '#10b981',
+                streakCurrent: 0,
+                streakBest: 0,
+                badges: {}
+              }
+            },
+            chores: {
+              h1: {
+                id: 'h1',
+                title: 'Brush Teeth',
+                icon: '🪥',
+                valueDb: 0,
+                assignmentType: 'everyone',
+                assignedKidIds: [],
+                scheduleType: 'daily',
+                deadlineMode: 'none',
+                autoApprove: true,
+                archived: false,
+                createdAt: 100
+              }
+            },
+            choreClaims: {},
+            rewards: {},
+            redemptions: {},
+            requests: {},
+            ledger: {}
+          })
+        });
+      } else if (targetRef.path.endsWith('/alerts')) {
+        alertsCb = cb;
+      }
+      return () => {};
+    });
+
+    const unsub = adapter.subscribeRoom('TESTO', () => {}, () => {});
+    await vi.waitFor(() => expect(mockOnValue).toHaveBeenCalled());
+
+    const res = await adapter.submitChore('h1', 'maya');
+    expect(res.autoApproved).toBe(true);
+    expect(res.awardedDb).toBe(0);
+    expect(res.newBadges).toContain('first_chore');
+
+    const [, payload] = mockUpdate.mock.calls[0];
+    expect(payload['data/kids/maya/streakCurrent']).toBe(1);
+    expect(payload['data/kids/maya/streakBest']).toBe(1);
+    expect(payload['data/kids/maya/lastChoreDate']).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(payload['data/kids/maya/badges/first_chore']).toEqual(expect.any(Number));
+    const ledgerKeys = Object.keys(payload).filter((k) => k.startsWith('data/ledger/'));
+    expect(ledgerKeys).toEqual([]);
+    // Kid role must NOT emit alert deletion keys
+    const deletedAlerts = Object.entries(payload).filter(
+      ([k, v]) => k.startsWith('alerts/') && v === null
+    );
+    expect(deletedAlerts).toEqual([]);
+    void alertsCb;
+    unsub();
+  });
+
+  it('prunes alerts past MAX_ALERTS (50) on parent writes', async () => {
+    mockAuthState.currentUser = {
+      uid: 'owner-uid-1',
+      email: 'dad@example.com',
+      isAnonymous: false
+    };
+    const adapter = new FirebaseRoomAdapter();
+    mockGet.mockRejectedValueOnce(new Error('Permission denied'));
+    await adapter.createRoom(sampleCreateInput);
+
+    const manyAlerts: Record<string, unknown> = {};
+    for (let i = 1; i <= 52; i++) {
+      manyAlerts[`old_${i}`] = {
+        id: `old_${i}`,
+        type: 'banner',
+        targetRole: 'all',
+        title: `Alert ${i}`,
+        body: 'Body',
+        createdAt: i * 1000
+      };
+    }
+
+    mockOnValue.mockImplementation((targetRef: { path: string }, cb: (snap: unknown) => void) => {
+      if (targetRef.path.endsWith('/data')) {
+        cb({
+          exists: () => true,
+          val: () => ({
+            settings: { familyName: 'Test', timeZone: 'America/Chicago' },
+            kidOrder: ['maya'],
+            kids: {
+              maya: { id: 'maya', name: 'Maya', avatar: '🦊', color: '#10b981', streakCurrent: 0, streakBest: 0, badges: {} }
+            },
+            chores: {},
+            choreClaims: {},
+            rewards: {},
+            redemptions: {},
+            requests: {},
+            ledger: {}
+          })
+        });
+      } else if (targetRef.path.endsWith('/alerts')) {
+        cb({ val: () => manyAlerts });
+      }
+      return () => {};
+    });
+
+    const unsub = adapter.subscribeRoom('TESTO', () => {}, () => {});
+    await vi.waitFor(() => expect(mockOnValue).toHaveBeenCalled());
+
+    await adapter.addManualLedgerEntry({
+      kidId: 'maya',
+      type: 'bonus',
+      amountDb: 2,
+      note: 'Great attitude'
+    });
+
+    const [, payload] = mockUpdate.mock.calls[0];
+    expect(payload['alerts/old_1']).toBeNull();
+    expect(payload['alerts/old_2']).toBeNull();
+    expect(payload['alerts/old_3']).toBeNull();
+    expect(payload['alerts/old_4']).toBeUndefined();
+    unsub();
+  });
+
+  it('rejects approving a pending sibling transfer when balance is insufficient or already resolved', async () => {
+    mockAuthState.currentUser = {
+      uid: 'owner-uid-1',
+      email: 'dad@example.com',
+      isAnonymous: false
+    };
+    const adapter = new FirebaseRoomAdapter();
+    mockGet.mockRejectedValueOnce(new Error('Permission denied'));
+    await adapter.createRoom(sampleCreateInput);
+
+    mockOnValue.mockImplementation((targetRef: { path: string }, cb: (snap: unknown) => void) => {
+      if (targetRef.path.endsWith('/data')) {
+        cb({
+          exists: () => true,
+          val: () => ({
+            settings: { familyName: 'Test', timeZone: 'America/Chicago', allowNegativeBalance: false },
+            kidOrder: ['maya', 'leo'],
+            kids: {
+              maya: { id: 'maya', name: 'Maya', avatar: '🦊', color: '#10b981', streakCurrent: 0, streakBest: 0, badges: {} },
+              leo: { id: 'leo', name: 'Leo', avatar: '🦖', color: '#38bdf8', streakCurrent: 0, streakBest: 0, badges: {} }
+            },
+            chores: {},
+            choreClaims: {},
+            rewards: {},
+            redemptions: {},
+            requests: {
+              req_1: {
+                id: 'req_1',
+                type: 'transfer',
+                fromKidId: 'maya',
+                toKidId: 'leo',
+                amountDb: 10,
+                note: 'Share',
+                status: 'pending',
+                createdAt: 100
+              },
+              req_done: {
+                id: 'req_done',
+                type: 'transfer',
+                fromKidId: 'maya',
+                toKidId: 'leo',
+                amountDb: 5,
+                note: 'Old',
+                status: 'approved',
+                createdAt: 50
+              }
+            },
+            ledger: {
+              l1: {
+                id: 'l1',
+                kidId: 'maya',
+                type: 'chore_earned',
+                amountDb: 4,
+                note: 'Small chore',
+                createdAt: 100,
+                createdBy: 'parent'
+              }
+            }
+          })
+        });
+      }
+      return () => {};
+    });
+
+    const unsub = adapter.subscribeRoom('TESTO', () => {}, () => {});
+    await vi.waitFor(() => expect(mockOnValue).toHaveBeenCalled());
+
+    await expect(adapter.resolveKidRequest('req_1', 'approve')).rejects.toThrow(
+      /no longer has enough available Dadbucks/i
+    );
+    await expect(adapter.resolveKidRequest('req_done', 'approve')).rejects.toThrow(
+      /already been resolved/i
+    );
+    unsub();
+  });
+});

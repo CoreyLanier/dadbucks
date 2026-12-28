@@ -6,13 +6,13 @@ A mobile-first Progressive Web App (PWA) for managing family chores, deadlines, 
 
 ## ✨ Features
 
-- **Whole-Number Dadbucks (`DB`) Economy:** No global dollar conversion. Earning comes strictly from chores, bonuses, and gifts. Featured rewards (screen time, outings, privileges, treats) sit front-and-center, while `Cash Out` stays neutrally at the bottom at a steep DB rate.
+- **Whole-Number Dadbucks (`DB`) Economy:** No global dollar conversion. Earning comes strictly from chores, bonuses, and gifts. Featured rewards (screen time, outings, privileges, treats) sit front-and-center, while `Cash Out` stays neutrally at the bottom at a steep DB rate. Graduated family baseline habits (`0 DB`) track daily completion and streaks without minting extra DB.
 - **Chores, Recurrence & Deadlines:**
   - Assignment modes: **Specific Kid(s)**, **Everyone gets a copy**, or **"Up for Grabs" Bounties**.
   - Schedules: **One-time**, **Daily**, **Weekly**, or **Custom Days** in the family's IANA time zone.
   - Deadlines: **None**, **Soft** (live countdown + `Overdue` badge, still completable), or **Hard** (auto-expires when missed), plus optional **On-Time Bonus (`+DB`)** and **Late Reduction (`−DB`)**.
-  - Optional per-chore **Auto-Approve** and Parent direct **"Award Now"**.
-- **Unified Approval Queue:** Chore submissions (Approve, Adjust DB, or Send Back with feedback), Reward Redemptions (DB reserved immediately → Approve & Fulfill or Decline & Auto-Refund), Sibling Transfers, and Parent IOU Requests.
+  - Optional per-chore **Auto-Approve** (with streaks & badges) and Parent direct **"Award Now"**.
+- **Unified Approval Queue:** Chore submissions (Approve, Adjust DB, or Send Back with feedback), Reward Redemptions (DB reserved immediately → Approve & Fulfill or Decline & Auto-Refund), Sibling Transfers (re-verified against sender balance on approval), and Parent IOU Requests.
 - **Parent Firebase Auth, Co-Parent Access & Parent-Approved Kid Devices:**
   - **Parents** sign in with **Google** or **Email/Password** via Firebase Auth so room ownership is enforced in Realtime Database rules.
   - **Co-Parents** sign in with their own Google or Email/Password account, request access to an existing Room ID from **Parent Open**, and are approved or revoked by the room owner (`ownerUid`) in **Room Settings → Co-Parents**.
@@ -61,11 +61,14 @@ npm run build
 
 ---
 
-## 🌐 Deploying to GitHub Pages
+## 🌐 Deploying to GitHub Pages & Auto-Deploying Firebase Rules
 
 1. Push this repository to GitHub with default branch `main`.
 2. Open **Settings → Pages** and set **Source** to **GitHub Actions**.
-3. Every push to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which executes `typecheck`, `test:run`, `build`, and publishes `dist/` automatically.
+3. *(Recommended — Auto-Deploy `database.rules.json`)*:
+   - In Firebase Console → **Project Settings → Service accounts → Generate new private key**, download the service account JSON.
+   - In GitHub → **Settings → Secrets and variables → Actions → New repository secret**, create `FIREBASE_SERVICE_ACCOUNT` and paste the JSON contents.
+4. Every push to `main` runs [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which executes `typecheck`, `test:run`, RTDB rules JSON validation, `build`, publishes `dist/` to GitHub Pages, and automatically deploys [database.rules.json](database.rules.json) when `FIREBASE_SERVICE_ACCOUNT` is set.
 
 ---
 
@@ -76,9 +79,9 @@ src/
   config/firebase.ts          # Firebase Web App config + placeholder check
   data/starterTemplates.ts    # Starter chores, rewards, icons, badges, time zones
   engine/                     # Pure, unit-tested domain logic
-    balances.ts               # Derived ledger, held DB, cooldown/stock checks
-    chores.ts                 # Time-zone periods, bounty IDs, deadline math
-    gamification.ts           # Streaks, badges, leaderboard
+    balances.ts               # Derived ledger, held DB, cooldown/stock checks, 0 DB habit counts
+    chores.ts                 # Time-zone periods, bounty IDs, deadline math, 0 DB habits
+    gamification.ts           # Chronological streaks, badges, leaderboard
     normalize.ts              # RTDB undefined stripping & room normalization
   services/
     dataAdapter.ts            # RoomDataAdapter interface
