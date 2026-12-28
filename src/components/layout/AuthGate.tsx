@@ -21,7 +21,7 @@ import {
 } from '../../data/starterTemplates';
 import { sanitizeRoomId } from '../../engine/normalize';
 import type { CreateRoomInput } from '../../services/dataAdapter';
-import type { SessionState } from '../../types/dadbucks';
+import type { KidUiMode, SessionState } from '../../types/dadbucks';
 
 interface ParentUser {
   uid: string;
@@ -59,6 +59,7 @@ interface DraftKid {
   name: string;
   avatar: string;
   color: string;
+  uiMode: KidUiMode;
 }
 
 export function AuthGate({
@@ -105,9 +106,17 @@ export function AuthGate({
   const [accentColor, setAccentColor] = useState('#10b981');
   const [timeZone, setTimeZone] = useState(getBrowserTimeZone());
   const [includeStarterPack, setIncludeStarterPack] = useState(true);
+  const [includeStarterQuest, setIncludeStarterQuest] = useState(true);
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [kids, setKids] = useState<DraftKid[]>([
-    { key: 'k1', name: '', avatar: AVATAR_PRESETS[0], color: KID_COLOR_PRESETS[0] }
+    { key: 'k1', name: '', avatar: AVATAR_PRESETS[0], color: KID_COLOR_PRESETS[0], uiMode: 'standard' }
   ]);
+
+  const generateFriendlyRoomCode = () => {
+    const base = (familyName || 'FAMILY').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 6) || 'FAMILY';
+    const suffix = String(Math.floor(100 + Math.random() * 900));
+    setRoomId(`${base}${suffix}`);
+  };
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,7 +141,8 @@ export function AuthGate({
         key: `k_${Date.now()}_${idx}`,
         name: '',
         avatar: AVATAR_PRESETS[idx % AVATAR_PRESETS.length],
-        color: KID_COLOR_PRESETS[idx % KID_COLOR_PRESETS.length]
+        color: KID_COLOR_PRESETS[idx % KID_COLOR_PRESETS.length],
+        uiMode: idx >= 1 ? 'junior' : 'standard'
       }
     ]);
   };
@@ -261,12 +271,14 @@ export function AuthGate({
           roomIcon,
           accentColor,
           timeZone,
-          kids: kids.map(({ name, avatar, color }) => ({
+          kids: kids.map(({ name, avatar, color, uiMode }) => ({
             name,
             avatar,
-            color
+            color,
+            uiMode
           })),
-          includeStarterPack
+          includeStarterPack,
+          includeStarterQuest
         });
       }
     } catch (err) {
@@ -467,6 +479,7 @@ export function AuthGate({
             </div>
           )}
 
+          {tab !== 'create' && (
           <div className="field">
             <label htmlFor="authRoomId">Room ID</label>
             <input
@@ -479,6 +492,7 @@ export function AuthGate({
               required
             />
           </div>
+          )}
 
           {tab === 'join' ? (
             <div className="mb-3">
@@ -578,130 +592,206 @@ export function AuthGate({
             </div>
           ) : (
             <>
-              <div className="field">
-                <label htmlFor="createFamilyName">Family Name</label>
-                <input
-                  id="createFamilyName"
-                  type="text"
-                  value={familyName}
-                  onChange={(e) => setFamilyName(e.target.value)}
-                  placeholder="e.g. Lanier Family"
-                  required
-                />
-              </div>
-
-              <div className="field">
-                <label>Room Icon</label>
-                <div className="picker-row">
-                  {ROOM_ICON_PRESETS.map((icon) => (
-                    <button
-                      key={icon}
-                      type="button"
-                      className={`emoji-chip ${roomIcon === icon ? 'active' : ''}`}
-                      onClick={() => setRoomIcon(icon)}
-                    >
-                      {icon}
-                    </button>
-                  ))}
+              <div className="wizard-stepper" aria-label="Setup wizard steps">
+                <div className={`wizard-step-chip ${wizardStep === 1 ? 'active' : wizardStep > 1 ? 'done' : ''}`}>
+                  1. Room &amp; Theme
+                </div>
+                <div className={`wizard-step-chip ${wizardStep === 2 ? 'active' : wizardStep > 2 ? 'done' : ''}`}>
+                  2. Kids &amp; Mode
+                </div>
+                <div className={`wizard-step-chip ${wizardStep === 3 ? 'active' : ''}`}>
+                  3. Economy &amp; Go
                 </div>
               </div>
 
-              <div className="form-row-2">
-                <div className="field">
-                  <label>Accent Color</label>
-                  <div className="picker-row">
-                    {ACCENT_PRESETS.map((p) => (
+              {wizardStep === 1 && (
+                <>
+                  <div className="field">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label htmlFor="authRoomId" style={{ marginBottom: 0 }}>Room ID</label>
                       <button
-                        key={p.hex}
                         type="button"
-                        className={`color-swatch ${accentColor === p.hex ? 'active' : ''}`}
-                        style={{ background: p.hex }}
-                        title={p.name}
-                        onClick={() => setAccentColor(p.hex)}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div className="field">
-                  <label htmlFor="createTz">Time Zone</label>
-                  <select
-                    id="createTz"
-                    value={timeZone}
-                    onChange={(e) => setTimeZone(e.target.value)}
-                  >
-                    {!TIMEZONE_PRESETS.some((t) => t.value === timeZone) && (
-                      <option value={timeZone}>{timeZone}</option>
-                    )}
-                    {TIMEZONE_PRESETS.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <hr className="divider" />
-              <div className="flex items-center justify-between mb-2">
-                <strong className="text-sm">Children</strong>
-                {kids.length < 6 && (
-                  <button type="button" className="btn btn-sm" onClick={addKidRow}>
-                    <Plus size={14} /> Add Kid
-                  </button>
-                )}
-              </div>
-
-              {kids.map((kid, idx) => (
-                <div key={kid.key} className="card-subtle mb-2">
-                  <div className="field" style={{ marginBottom: 6 }}>
-                    <label>Kid {idx + 1} Name</label>
+                        className="btn btn-sm"
+                        style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                        onClick={generateFriendlyRoomCode}
+                      >
+                        Generate Code
+                      </button>
+                    </div>
                     <input
+                      id="authRoomId"
                       type="text"
-                      placeholder="e.g. Maya"
-                      value={kid.name}
-                      onChange={(e) => updateKid(kid.key, { name: e.target.value })}
+                      placeholder="e.g. LANIER2026"
+                      value={roomId}
+                      onChange={(e) => setRoomId(e.target.value.toUpperCase())}
+                      autoComplete="off"
                       required
                     />
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+
+                  <div className="field">
+                    <label htmlFor="createFamilyName">Family Name</label>
+                    <input
+                      id="createFamilyName"
+                      type="text"
+                      value={familyName}
+                      onChange={(e) => setFamilyName(e.target.value)}
+                      placeholder="e.g. Lanier Family"
+                      required
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label>Room Icon</label>
                     <div className="picker-row">
-                      {AVATAR_PRESETS.slice(0, 8).map((av) => (
+                      {ROOM_ICON_PRESETS.map((icon) => (
                         <button
-                          key={av}
+                          key={icon}
                           type="button"
-                          className={`emoji-chip ${kid.avatar === av ? 'active' : ''}`}
-                          style={{ width: 32, height: 32, fontSize: '1rem' }}
-                          onClick={() => updateKid(kid.key, { avatar: av })}
+                          className={`emoji-chip ${roomIcon === icon ? 'active' : ''}`}
+                          onClick={() => setRoomIcon(icon)}
                         >
-                          {av}
+                          {icon}
                         </button>
                       ))}
                     </div>
-                    {kids.length > 1 && (
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label="Remove child"
-                        onClick={() => removeKid(kid.key)}
+                  </div>
+
+                  <div className="form-row-2">
+                    <div className="field">
+                      <label>Accent Color</label>
+                      <div className="picker-row">
+                        {ACCENT_PRESETS.map((p) => (
+                          <button
+                            key={p.hex}
+                            type="button"
+                            className={`color-swatch ${accentColor === p.hex ? 'active' : ''}`}
+                            style={{ background: p.hex }}
+                            title={p.name}
+                            onClick={() => setAccentColor(p.hex)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="createTz">Time Zone</label>
+                      <select
+                        id="createTz"
+                        value={timeZone}
+                        onChange={(e) => setTimeZone(e.target.value)}
                       >
-                        <Trash2 size={15} />
+                        {!TIMEZONE_PRESETS.some((t) => t.value === timeZone) && (
+                          <option value={timeZone}>{timeZone}</option>
+                        )}
+                        {TIMEZONE_PRESETS.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {wizardStep === 2 && (
+                <>
+                  <div className="flex items-center justify-between mb-2">
+                    <strong className="text-sm">Children ({kids.length}/6)</strong>
+                    {kids.length < 6 && (
+                      <button type="button" className="btn btn-sm" onClick={addKidRow}>
+                        <Plus size={14} /> Add Kid
                       </button>
                     )}
                   </div>
-                </div>
-              ))}
 
-              <label className="checkbox-row mt-2">
-                <input
-                  type="checkbox"
-                  checked={includeStarterPack}
-                  onChange={(e) => setIncludeStarterPack(e.target.checked)}
-                />
-                <span>
-                  Include <strong>Starter Chores &amp; Rewards Pack</strong> (curated privileges,
-                  screen time, outings + steep Cash Out example)
-                </span>
-              </label>
+                  {kids.map((kid, idx) => (
+                    <div key={kid.key} className="card-subtle mb-2">
+                      <div className="form-row-2">
+                        <div className="field" style={{ marginBottom: 6 }}>
+                          <label>Kid {idx + 1} Name</label>
+                          <input
+                            type="text"
+                            placeholder="e.g. Maya"
+                            value={kid.name}
+                            onChange={(e) => updateKid(kid.key, { name: e.target.value })}
+                            required
+                          />
+                        </div>
+                        <div className="field" style={{ marginBottom: 6 }}>
+                          <label>Age Mode</label>
+                          <select
+                            value={kid.uiMode}
+                            onChange={(e) =>
+                              updateKid(kid.key, { uiMode: e.target.value as KidUiMode })
+                            }
+                          >
+                            <option value="standard">Standard (ages 9+)</option>
+                            <option value="junior">Junior (ages 5–8 · Read to Me)</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="picker-row">
+                          {AVATAR_PRESETS.slice(0, 8).map((av) => (
+                            <button
+                              key={av}
+                              type="button"
+                              className={`emoji-chip ${kid.avatar === av ? 'active' : ''}`}
+                              style={{ width: 32, height: 32, fontSize: '1rem' }}
+                              onClick={() => updateKid(kid.key, { avatar: av })}
+                            >
+                              {av}
+                            </button>
+                          ))}
+                        </div>
+                        {kids.length > 1 && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label="Remove child"
+                            onClick={() => removeKid(kid.key)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
+
+              {wizardStep === 3 && (
+                <>
+                  <div className="hint-box mb-3 text-xs">
+                    <strong>{roomIcon} {familyName || 'My Family'}</strong> · Room{' '}
+                    <strong className="db-mono">{sanitizeRoomId(roomId) || '(not set)'}</strong> ·{' '}
+                    {kids.map((k) => `${k.avatar} ${k.name || 'Kid'}`).join(', ')}
+                  </div>
+
+                  <label className="checkbox-row mt-2">
+                    <input
+                      type="checkbox"
+                      checked={includeStarterPack}
+                      onChange={(e) => setIncludeStarterPack(e.target.checked)}
+                    />
+                    <span>
+                      Include <strong>Balanced Starter Economy Pack</strong> (50–70 DB/wk target ·
+                      habits, bounties &amp; family-first rewards)
+                    </span>
+                  </label>
+                  <label className="checkbox-row mt-2">
+                    <input
+                      type="checkbox"
+                      checked={includeStarterQuest}
+                      onChange={(e) => setIncludeStarterQuest(e.target.checked)}
+                    />
+                    <span>
+                      Launch a <strong>First-Week Co-Op Family Quest</strong> (20 chores → Pizza &amp; Movie Night)
+                    </span>
+                  </label>
+                </>
+              )}
             </>
           )}
 
@@ -724,21 +814,66 @@ export function AuthGate({
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-            {busy
-              ? 'Please wait...'
-              : tab === 'join'
-                ? coParentMode
-                  ? waitingCoParentApproval
-                    ? 'Waiting for Approval...'
-                    : 'Request Co-Parent Access'
-                  : 'Open Family Room'
-                : tab === 'kid'
-                  ? waitingApproval
+          {tab === 'create' ? (
+            <div className="flex gap-2 mt-3">
+              {wizardStep > 1 && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setError(null);
+                    setWizardStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3) : 1));
+                  }}
+                >
+                  Back
+                </button>
+              )}
+              {wizardStep < 3 ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setError(null);
+                    if (wizardStep === 1 && sanitizeRoomId(roomId).length < 3) {
+                      setError('Room ID must be at least 3 letters or numbers.');
+                      return;
+                    }
+                    if (wizardStep === 2 && kids.some((k) => !k.name.trim())) {
+                      setError('Please enter a name for each child.');
+                      return;
+                    }
+                    setWizardStep((s) => (s < 3 ? ((s + 1) as 1 | 2 | 3) : 3));
+                  }}
+                >
+                  Next Step
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={busy}
+                >
+                  {busy ? 'Creating...' : 'Create Family Room'}
+                </button>
+              )}
+            </div>
+          ) : (
+            <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+              {busy
+                ? 'Please wait...'
+                : tab === 'join'
+                  ? coParentMode
+                    ? waitingCoParentApproval
+                      ? 'Waiting for Approval...'
+                      : 'Request Co-Parent Access'
+                    : 'Open Family Room'
+                  : waitingApproval
                     ? 'Resend Request'
-                    : 'Request Device Approval'
-                  : 'Create Family Room'}
-          </button>
+                    : 'Request Device Approval'}
+            </button>
+          )}
         </form>
         )}
         </div>

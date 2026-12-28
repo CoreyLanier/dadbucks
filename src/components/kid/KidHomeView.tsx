@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { Award, Clock, Flame, HandCoins, Send, ShieldCheck, Target, Ticket, X } from 'lucide-react';
+import { Award, Clock, Flame, HandCoins, Palette, Send, ShieldCheck, Target, Ticket, X } from 'lucide-react';
 import { BADGE_CATALOG, STARTER_CUSTOM_GOALS } from '../../data/starterTemplates';
 import { computeKidBalances } from '../../engine/balances';
 import { computeGoalMatchBreakdown, priceNamedBigGoal } from '../../engine/economy';
+import { getKidCosmeticUnlocks } from '../../engine/rituals';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
-import type { RedemptionRequest, RoomData } from '../../types/dadbucks';
+import type { AvatarFrameId, BanknoteThemeId, RedemptionRequest, RoomData } from '../../types/dadbucks';
 import { useToast } from '../../context/ToastContext';
 import { useEscapeKey } from '../../utils/useEscapeKey';
 import { FamilyQuestCard } from '../shared/FamilyQuestCard';
+import { MysteryBountyCard } from '../shared/MysteryBountyCard';
 
 interface KidHomeViewProps {
   data: RoomData;
@@ -36,9 +38,11 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
   const [reqAmt, setReqAmt] = useState('5');
   const [reqNote, setReqNote] = useState('');
   const [activeTicket, setActiveTicket] = useState<RedemptionRequest | null>(null);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
 
   useEscapeKey(() => {
-    if (activeTicket) setActiveTicket(null);
+    if (wardrobeOpen) setWardrobeOpen(false);
+    else if (activeTicket) setActiveTicket(null);
     else if (reqModal) setReqModal(null);
     else if (goalModal) setGoalModal(false);
   });
@@ -55,7 +59,22 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
 
   const isJunior = kid.uiMode === 'junior';
   const balances = computeKidBalances(data, kidId, Date.now(), data.settings.timeZone);
+  const cosmetics = getKidCosmeticUnlocks(data, kidId);
+  const activeFoil = kid.banknoteTheme ?? 'classic_mint';
+  const activeFrame = kid.avatarFrame ?? 'none';
   const siblings = data.kidOrder.filter((id) => id !== kidId && data.kids[id]);
+
+  const handleEquipCosmetic = async (patch: {
+    banknoteTheme?: BanknoteThemeId;
+    avatarFrame?: AvatarFrameId;
+  }) => {
+    try {
+      await adapter.setKidCosmetics(kidId, patch);
+      showToast('Mint style updated!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update style', 'error');
+    }
+  };
 
   // Active savings goal (either pinned reward or custom goal)
   const pinnedReward = kid.activeGoalId ? data.rewards[kid.activeGoalId] : undefined;
@@ -164,12 +183,27 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
   return (
     <div>
       <div className="adaptive-split">
-        <div className={`banknote-card ${balances.availableDb < 0 ? 'negative' : ''}`}>
+        <div
+          className={`banknote-card ${
+            balances.availableDb < 0 ? 'negative' : `foil-${activeFoil}`
+          }`}
+        >
           <div className="banknote-top">
             <span className="banknote-seal">
               <ShieldCheck size={14} aria-hidden="true" /> Dadbucks Mint
             </span>
-            <span className="banknote-serial">{kid.name.toUpperCase()}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="banknote-pill"
+                style={{ cursor: 'pointer', border: 'none' }}
+                onClick={() => setWardrobeOpen(true)}
+                aria-label="Customize banknote theme and avatar frame"
+              >
+                <Palette size={12} aria-hidden="true" /> Style
+              </button>
+              <span className="banknote-serial">{kid.name.toUpperCase()}</span>
+            </div>
           </div>
           <div className="banknote-balance-wrap">
             <div className="banknote-label">Available Dadbucks</div>
@@ -351,8 +385,9 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
         )}
       </div>
 
-      {/* Weekly Co-Op Family Quest (GAME-03) */}
+      {/* Weekly Co-Op Family Quest (GAME-03) & Golden Envelope (GAME-04) */}
       <FamilyQuestCard data={data} role="kid" />
+      <MysteryBountyCard data={data} role="kid" kidId={kidId} adapter={adapter} />
 
       {/* Active Approved Reward Tickets Wallet (KID-04) */}
       {approvedTickets.length > 0 && (
@@ -730,6 +765,90 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
                 type="button"
                 className="btn btn-primary btn-block"
                 onClick={() => setActiveTicket(null)}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {wardrobeOpen && (
+        <div className="modal-backdrop" onClick={() => setWardrobeOpen(false)}>
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mint Wardrobe: Banknote Themes and Avatar Frames"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3 className="modal-title flex items-center gap-2">
+                <Palette size={18} aria-hidden="true" /> Mint Wardrobe
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => setWardrobeOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="font-bold text-sm mb-2">Banknote Foil Themes</div>
+              <div className="wardrobe-grid mb-3">
+                {cosmetics.themes.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={!t.unlocked}
+                    className={`wardrobe-tile ${activeFoil === t.id ? 'active' : ''} ${
+                      !t.unlocked ? 'locked' : ''
+                    }`}
+                    onClick={() => handleEquipCosmetic({ banknoteTheme: t.id })}
+                  >
+                    <div className={`wardrobe-swatch foil-${t.id}`} />
+                    <div className="font-bold text-xs">
+                      {t.icon} {t.name}
+                    </div>
+                    <div className="text-xs text-muted">
+                      {t.unlocked ? (activeFoil === t.id ? 'Equipped ✓' : 'Unlocked') : `🔒 ${t.unlockHint}`}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              <div className="font-bold text-sm mb-2">Avatar Frames</div>
+              <div className="wardrobe-grid">
+                {cosmetics.frames.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    disabled={!f.unlocked}
+                    className={`wardrobe-tile ${activeFrame === f.id ? 'active' : ''} ${
+                      !f.unlocked ? 'locked' : ''
+                    }`}
+                    onClick={() => handleEquipCosmetic({ avatarFrame: f.id })}
+                  >
+                    <div className={`row-icon avatar-frame-${f.id}`} style={{ width: 34, height: 34 }}>
+                      {kid.avatar}
+                    </div>
+                    <div className="font-bold text-xs">
+                      {f.icon} {f.name}
+                    </div>
+                    <div className="text-xs text-muted">
+                      {f.unlocked ? (activeFrame === f.id ? 'Equipped ✓' : 'Unlocked') : `🔒 ${f.unlockHint}`}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={() => setWardrobeOpen(false)}
               >
                 Done
               </button>

@@ -31,8 +31,11 @@ import {
   buildResolveChoreClaimMutation,
   buildResolveKidRequestMutation,
   buildResolveRedemptionMutation,
+  buildRevealMysteryBountyMutation,
   buildSetFamilyQuestMutation,
+  buildSetKidCosmeticsMutation,
   buildSetKidGoalMutation,
+  buildSetMysteryBountyMutation,
   buildSetStreakPauseMutation,
   buildSubmitChoreMutation,
   buildUndoPendingChoreClaimMutation,
@@ -43,6 +46,7 @@ import {
   buildUpsertRewardMutation,
   type FamilyQuestInput,
   type MutationPlan,
+  type MysteryBountyInput,
   type PhotoProofPayload
 } from '../engine/mutations';
 import { PHOTO_PROOF_RETENTION_MS } from '../utils/imageCompress';
@@ -54,6 +58,8 @@ import {
 } from '../engine/normalize';
 import type {
   AlertEvent,
+  AvatarFrameId,
+  BanknoteThemeId,
   Chore,
   CloudSnapshot,
   CustomGoal,
@@ -61,6 +67,7 @@ import type {
   KidUiMode,
   LedgerEntry,
   LedgerEntryType,
+  MysteryBounty,
   RewardItem,
   RoomData,
   RoomDocument,
@@ -105,6 +112,23 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
       createdAt: nowMs - (STARTER_CHORES.length - idx) * 60_000
     };
   });
+
+  chores.chore_mystery_seed = {
+    id: 'chore_mystery_seed',
+    title: 'Board Game & Bookshelf Reset',
+    description: 'Stack board games neatly and straighten books in the living room (~15 min).',
+    icon: '🎲',
+    valueDb: 5,
+    assignmentType: 'bounty',
+    assignedKidIds: [],
+    scheduleType: 'once',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false,
+    archived: false,
+    createdAt: nowMs - 30_000
+  };
 
   const rewards: Record<string, RewardItem> = {};
   const rewardIds: string[] = [];
@@ -210,6 +234,16 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
       rewardLabel: 'Family Pizza & Movie Night',
       bonusDbPerKid: 5,
       createdAt: nowMs - dayMs
+    },
+    mysteryBounty: {
+      id: 'mystery_seed_1',
+      weekKey: getRoomWeekKey(nowMs, tz),
+      title: 'Board Game & Bookshelf Reset',
+      description: 'Stack board games neatly and straighten books in the living room (~15 min).',
+      icon: '🎲',
+      valueDb: 5,
+      choreId: 'chore_mystery_seed',
+      createdAt: nowMs - 30_000
     },
     ledger: {
       tx_seed_1: {
@@ -693,6 +727,21 @@ export class LocalDemoAdapter implements RoomDataAdapter {
         label: 'Parent (Demo)'
       })
     );
+  }
+
+  async setMysteryBounty(bounty: MysteryBountyInput | null): Promise<void> {
+    this.commitPlan(buildSetMysteryBountyMutation(this.doc.data, bounty));
+  }
+
+  async revealMysteryBounty(kidId: string): Promise<MysteryBounty> {
+    return this.commitPlan(buildRevealMysteryBountyMutation(this.doc.data, kidId));
+  }
+
+  async setKidCosmetics(
+    kidId: string,
+    patch: { banknoteTheme?: BanknoteThemeId; avatarFrame?: AvatarFrameId }
+  ): Promise<void> {
+    this.commitPlan(buildSetKidCosmeticsMutation(this.doc.data, kidId, patch));
   }
 
   async saveCloudSnapshot(

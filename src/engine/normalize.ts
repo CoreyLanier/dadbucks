@@ -1,7 +1,10 @@
 import type {
+  AvatarFrameId,
+  BanknoteThemeId,
   CustomGoal,
   FamilyQuest,
   KidUiMode,
+  MysteryBounty,
   RoomData,
   RoomSettings,
   RoutineSlot
@@ -198,6 +201,60 @@ function normalizeRoutineSlot(raw: unknown): RoutineSlot | undefined {
     : undefined;
 }
 
+const VALID_BANKNOTE_THEMES = new Set<BanknoteThemeId>([
+  'classic_mint',
+  'gold_bullion',
+  'aurora_holo',
+  'midnight_sapphire',
+  'crimson_royal'
+]);
+
+const VALID_AVATAR_FRAMES = new Set<AvatarFrameId>([
+  'none',
+  'emerald_ring',
+  'flame_aura',
+  'gold_laurel',
+  'diamond_prism'
+]);
+
+function normalizeBanknoteTheme(raw: unknown): BanknoteThemeId {
+  return typeof raw === 'string' && VALID_BANKNOTE_THEMES.has(raw as BanknoteThemeId)
+    ? (raw as BanknoteThemeId)
+    : 'classic_mint';
+}
+
+function normalizeAvatarFrame(raw: unknown): AvatarFrameId {
+  return typeof raw === 'string' && VALID_AVATAR_FRAMES.has(raw as AvatarFrameId)
+    ? (raw as AvatarFrameId)
+    : 'none';
+}
+
+function normalizeMysteryBounty(raw: unknown): MysteryBounty | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const m = raw as Partial<MysteryBounty>;
+  const title = typeof m.title === 'string' ? m.title.trim().slice(0, 80) : '';
+  const choreId = typeof m.choreId === 'string' ? m.choreId.trim() : '';
+  const weekKey = typeof m.weekKey === 'string' ? m.weekKey.trim() : '';
+  if (!title || !choreId || !weekKey) return undefined;
+  const out: MysteryBounty = {
+    id: typeof m.id === 'string' && m.id.trim() ? m.id.trim() : 'mystery_active',
+    weekKey,
+    title,
+    description: typeof m.description === 'string' ? m.description.trim().slice(0, 180) : '',
+    icon: typeof m.icon === 'string' && m.icon.trim() ? m.icon.trim().slice(0, 12) : '✉️',
+    valueDb: Math.max(1, Math.min(30, Math.round(Number(m.valueDb) || 5))),
+    choreId,
+    createdAt: typeof m.createdAt === 'number' && Number.isFinite(m.createdAt) ? m.createdAt : Date.now()
+  };
+  if (typeof m.revealedAt === 'number' && Number.isFinite(m.revealedAt)) {
+    out.revealedAt = m.revealedAt;
+  }
+  if (typeof m.revealedByKidId === 'string' && m.revealedByKidId.trim()) {
+    out.revealedByKidId = m.revealedByKidId.trim().slice(0, 40);
+  }
+  return out;
+}
+
 function normalizeKidUiMode(raw: unknown): KidUiMode {
   return raw === 'junior' ? 'junior' : 'standard';
 }
@@ -217,6 +274,8 @@ export function normalizeRoomData(raw: Partial<RoomData> | null | undefined): Ro
         ...k,
         id: k.id || id,
         uiMode: normalizeKidUiMode(k.uiMode),
+        banknoteTheme: normalizeBanknoteTheme(k.banknoteTheme),
+        avatarFrame: normalizeAvatarFrame(k.avatarFrame),
         customGoal: normalizeCustomGoal(k.customGoal),
         streakCurrent: Number(k.streakCurrent) || 0,
         streakBest: Number(k.streakBest) || 0,
@@ -282,7 +341,8 @@ export function normalizeRoomData(raw: Partial<RoomData> | null | undefined): Ro
     redemptions: src.redemptions && typeof src.redemptions === 'object' ? { ...src.redemptions } : {},
     requests: src.requests && typeof src.requests === 'object' ? { ...src.requests } : {},
     ledger: src.ledger && typeof src.ledger === 'object' ? { ...src.ledger } : {},
-    familyQuest: normalizeFamilyQuest(src.familyQuest)
+    familyQuest: normalizeFamilyQuest(src.familyQuest),
+    mysteryBounty: normalizeMysteryBounty(src.mysteryBounty)
   };
 }
 

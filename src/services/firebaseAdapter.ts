@@ -32,7 +32,8 @@ import {
   firebaseConfig,
   isFirebaseConfigured
 } from '../config/firebase';
-import { STARTER_CHORES, STARTER_REWARDS } from '../data/starterTemplates';
+import { FAMILY_QUEST_PRESETS, STARTER_CHORES, STARTER_REWARDS } from '../data/starterTemplates';
+import { getRoomWeekKey } from '../engine/chores';
 import {
   buildAddKidMutation,
   buildAddManualLedgerEntryMutation,
@@ -55,8 +56,11 @@ import {
   buildResolveChoreClaimMutation,
   buildResolveKidRequestMutation,
   buildResolveRedemptionMutation,
+  buildRevealMysteryBountyMutation,
   buildSetFamilyQuestMutation,
+  buildSetKidCosmeticsMutation,
   buildSetKidGoalMutation,
+  buildSetMysteryBountyMutation,
   buildSetStreakPauseMutation,
   buildSubmitChoreMutation,
   buildUndoPendingChoreClaimMutation,
@@ -67,6 +71,7 @@ import {
   buildUpsertRewardMutation,
   type FamilyQuestInput,
   type MutationPlan,
+  type MysteryBountyInput,
   type PhotoProofPayload
 } from '../engine/mutations';
 import { PHOTO_PROOF_RETENTION_MS } from '../utils/imageCompress';
@@ -82,6 +87,8 @@ import type {
   AlertEvent,
   ApprovedKidDevice,
   ApprovedParent,
+  AvatarFrameId,
+  BanknoteThemeId,
   Chore,
   CloudSnapshot,
   CustomGoal,
@@ -89,6 +96,7 @@ import type {
   KidUiMode,
   LedgerEntry,
   LedgerEntryType,
+  MysteryBounty,
   ParentAccessState,
   ParentProfileRecord,
   PendingDevice,
@@ -415,6 +423,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
         name: k.name.trim(),
         avatar: k.avatar,
         color: k.color,
+        uiMode: k.uiMode === 'junior' ? 'junior' : 'standard',
         streakCurrent: 0,
         streakBest: 0,
         badges: {}
@@ -473,7 +482,15 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
         kidOrder,
         kids,
         chores,
-        rewards
+        rewards,
+        familyQuest: input.includeStarterQuest
+          ? {
+              id: 'quest_starter',
+              weekKey: getRoomWeekKey(nowMs, input.timeZone),
+              ...FAMILY_QUEST_PRESETS[0],
+              createdAt: nowMs
+            }
+          : undefined
       })
     };
 
@@ -1319,6 +1336,21 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     return this.commitPlan(
       buildClaimFamilyQuestMutation(this.getData(), Date.now(), this.currentActor())
     );
+  }
+
+  async setMysteryBounty(bounty: MysteryBountyInput | null): Promise<void> {
+    await this.commitPlan(buildSetMysteryBountyMutation(this.getData(), bounty));
+  }
+
+  async revealMysteryBounty(kidId: string): Promise<MysteryBounty> {
+    return this.commitPlan(buildRevealMysteryBountyMutation(this.getData(), kidId));
+  }
+
+  async setKidCosmetics(
+    kidId: string,
+    patch: { banknoteTheme?: BanknoteThemeId; avatarFrame?: AvatarFrameId }
+  ): Promise<void> {
+    await this.commitPlan(buildSetKidCosmeticsMutation(this.getData(), kidId, patch));
   }
 
   async saveCloudSnapshot(

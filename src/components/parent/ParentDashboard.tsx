@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Camera, Check, Inbox, Minus, PauseCircle, PlayCircle, Plus, RotateCcw, ShoppingBag, Target, Users, X } from 'lucide-react';
+import { CalendarCheck2, Camera, Check, Inbox, Minus, PauseCircle, PlayCircle, Plus, RotateCcw, ShoppingBag, Target, Users, X } from 'lucide-react';
 import { computeKidBalances } from '../../engine/balances';
 import { evaluateDeadline } from '../../engine/chores';
 import { computeEconomyHealth, computeGoalMatchBreakdown, MAX_PARENT_MATCH_PCT } from '../../engine/economy';
@@ -11,7 +11,9 @@ import { fireConfetti } from '../../utils/celebrate';
 import { formatPhotoExpiryCountdown } from '../../utils/imageCompress';
 import { useEscapeKey } from '../../utils/useEscapeKey';
 import { FamilyQuestCard } from '../shared/FamilyQuestCard';
+import { MysteryBountyCard } from '../shared/MysteryBountyCard';
 import { EconomyHealthPanel } from './EconomyHealthPanel';
+import { SundayMintReviewModal } from './SundayMintReviewModal';
 
 interface ParentDashboardProps {
   data: RoomData;
@@ -55,6 +57,9 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
 
   // Photo Proof Lightbox modal (BLAZE-03)
   const [lightboxClaim, setLightboxClaim] = useState<ChoreClaim | null>(null);
+
+  // Sunday Family Mint Review modal (PAR-04)
+  const [mintReviewOpen, setMintReviewOpen] = useState(false);
 
   useEscapeKey(() => {
     if (lightboxClaim) setLightboxClaim(null);
@@ -351,6 +356,7 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
       {economyOpen && <EconomyHealthPanel data={data} adapter={adapter} />}
 
       <FamilyQuestCard data={data} role="parent" adapter={adapter} />
+      <MysteryBountyCard data={data} role="parent" adapter={adapter} />
 
       <div className="section-header">
         <div>
@@ -362,28 +368,37 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
           </h2>
           <p className="section-sub">Whole-number balances &amp; quick adjustments.</p>
         </div>
-        {data.settings.streakPauseActive ? (
+        <div className="flex gap-2 flex-wrap">
           <button
             type="button"
             className="btn btn-sm btn-gold"
-            disabled={pauseBusy}
-            onClick={() => handleToggleStreakPause(false)}
+            onClick={() => setMintReviewOpen(true)}
           >
-            <PlayCircle size={14} aria-hidden="true" /> Resume Streaks
+            <CalendarCheck2 size={14} aria-hidden="true" /> Sunday Mint Review
           </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={pauseBusy}
-            onClick={() => {
-              setPauseReason('');
-              setPauseModalOpen(true);
-            }}
-          >
-            <PauseCircle size={14} aria-hidden="true" /> Vacation Pause
-          </button>
-        )}
+          {data.settings.streakPauseActive ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-gold"
+              disabled={pauseBusy}
+              onClick={() => handleToggleStreakPause(false)}
+            >
+              <PlayCircle size={14} aria-hidden="true" /> Resume Streaks
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={pauseBusy}
+              onClick={() => {
+                setPauseReason('');
+                setPauseModalOpen(true);
+              }}
+            >
+              <PauseCircle size={14} aria-hidden="true" /> Vacation Pause
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid-2 mb-3">
@@ -391,7 +406,7 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
             <div key={kidId} className="card kid-treasury-card">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2" style={{ minWidth: 0, flex: 1 }}>
-                  <div className="row-icon" style={{ borderColor: kid.color }}>
+                  <div className={`row-icon avatar-frame-${kid.avatarFrame ?? 'none'}`} style={{ borderColor: kid.color }}>
                     {kid.avatar}
                   </div>
                   <div style={{ minWidth: 0 }}>
@@ -1128,6 +1143,13 @@ export function ParentDashboard({ data, adapter }: ParentDashboardProps) {
             </div>
           </div>
         </div>
+      )}
+      {mintReviewOpen && (
+        <SundayMintReviewModal
+          data={data}
+          adapter={adapter}
+          onClose={() => setMintReviewOpen(false)}
+        />
       )}
     </div>
   );

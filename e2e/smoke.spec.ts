@@ -87,5 +87,20 @@ test.describe('Dadbucks mobile E2E smoke suite', () => {
     await page.getByRole('button', { name: 'Open room settings' }).click();
     await expect(page.getByText(/Background Push & Quiet Hours/i)).toBeVisible();
     await expect(page.getByText(/Mute background Web Push during Quiet Hours/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+
+    // Verify Phase 3: Sunday Family Mint Review modal
+    await page.locator('.app-nav').getByRole('button', { name: /Dashboard/i }).click();
+    await page.getByRole('button', { name: /Sunday Mint Review/i }).click();
+    await expect(page.getByRole('dialog', { name: 'Sunday Family Mint Review' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+
+    // Switch to Maya -> Open Golden Envelope & Mint Wardrobe
+    await page.locator('.demo-bar').getByRole('button', { name: /Maya/i }).click();
+    await page.getByRole('button', { name: /Open Envelope/i }).click();
+    await expect(page.getByText(/Golden Envelope Opened!/i)).toBeVisible();
+
+    await page.getByRole('button', { name: /Customize banknote theme/i }).click();
+    await expect(page.getByRole('dialog', { name: /Mint Wardrobe/i })).toBeVisible();
   });
 });

@@ -1,6 +1,8 @@
 import type {
   ActorInfo,
   AlertEvent,
+  AvatarFrameId,
+  BanknoteThemeId,
   Chore,
   ChoreClaim,
   CustomGoal,
@@ -11,6 +13,7 @@ import type {
   KidUiMode,
   LedgerEntry,
   LedgerEntryType,
+  MysteryBounty,
   RewardItem,
   RoomData,
   RoomSettings
@@ -31,6 +34,7 @@ import {
   getEffectivePausedDates,
   type StreakUpdate
 } from './gamification';
+import { getKidCosmeticUnlocks } from './rituals';
 import { generateId, normalizeChecklist, normalizeRoomData } from './normalize';
 
 /**
@@ -1751,4 +1755,168 @@ export function buildClaimFamilyQuestMutation(
     },
     result: { bonusDbPerKid, rewardedKids }
   };
+}
+
+export interface MysteryBountyInput {
+  title: string;
+  description: string;
+  icon: string;
+  valueDb: number;
+}
+
+/**
+ * GAME-04: Parent drops or clears a Weekend Mystery Bounty ("Golden Envelope").
+ * Creates the underlying one-time bounty chore so once a kid reveals the envelope,
+ * it flows seamlessly through claim -> submit -> approve -> streak/badges.
+ */
+export function buildSetMysteryBountyMutation(
+  currentData: RoomData,
+  input: MysteryBountyInput | null,
+  nowMs = Date.now()
+): MutationPlan<void> {
+  const nextData = normalizeRoomData(structuredClone(currentData));
+  if (!input) {
+    const prevChoreId = nextData.mysteryBounty?.choreId;
+    nextData.mysteryBounty = undefined;
+    const rtdbUpdates: Record<string, unknown> = {
+      updatedAt: nowMs,
+      'data/mysteryBounty': null
+    };
+    if (prevChoreId && nextData.chores[prevChoreId]) {
+      nextData.chores[prevChoreId].archived = true;
+      rtdbUpdates[`data/chores/${prevChoreId}/archived`] = true;
+    }
+    return { nextData, rtdbUpdates, result: undefined };
+  }
+
+  const choreId = generateId('mystery_chore');
+  const cleanTitle = input.title.trim().slice(0, 80) || 'Mystery Weekend Bounty';
+  const cleanDesc = input.description.trim().slice(0, 180);
+  const cleanIcon = (input.icon || '✉️').trim().slice(0, 12);
+  const cleanValue = Math.max(1, Math.min(30, Math.round(input.valueDb || 5)));
+
+  const chore: Chore = {
+    id: choreId,
+    title: cleanTitle,
+    description: cleanDesc || undefined,
+    icon: cleanIcon,
+    valueDb: cleanValue,
+    assignmentType: 'bounty',
+    assignedKidIds: [],
+    scheduleType: 'once',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false,
+    archived: false,
+    createdAt: nowMs
+  };
+
+  const mystery: MysteryBounty = {
+    id: generateId('mystery'),
+    weekKey: getRoomWeekKey(nowMs, nextData.settings.timeZone),
+    title: cleanTitle,
+    description: cleanDesc,
+    icon: cleanIcon,
+    valueDb: cleanValue,
+    choreId,
+    createdAt: nowMs
+  };
+
+  nextData.chores[choreId] = chore;
+  nextData.mysteryBounty = mystery;
+
+  return {
+    nextData,
+    rtdbUpdates: {
+      updatedAt: nowMs,
+      [`data/chores/${choreId}`]: chore,
+      'data/mysteryBounty': mystery
+    },
+    alert: {
+      type: 'mystery_bounty',
+      targetRole: 'all',
+      title: '✉️ Golden Envelope Dropped!',
+      body: 'A Weekend Mystery Bounty is waiting — tap to open and reveal!'
+    },
+    result: undefined
+  };
+}
+
+/**
+ * GAME-04: Kid (or parent) opens the sealed Golden Envelope.
+ * Kid-initiated — omits root `updatedAt` for RTDB rule safety.
+ */
+export function buildRevealMysteryBountyMutation(
+  currentData: RoomData,
+  kidId: string,
+  nowMs = Date.now()
+): MutationPlan<MysteryBounty> {
+  const nextData = normalizeRoomData(structuredClone(currentData));
+  const mystery = nextData.mysteryBounty;
+  if (!mystery) throw new Error('No Mystery Bounty envelope is active.');
+  if (mystery.revealedAt) return { nextData, rtdbUpdates: {}, result: mystery };
+
+  const revealed: MysteryBounty = {
+    ...mystery,
+    revealedAt: nowMs,
+    revealedByKidId: kidId
+  };
+  nextData.mysteryBounty = revealed;
+  const kidName = nextData.kids[kidId]?.name ?? 'Someone';
+
+  return {
+    nextData,
+    rtdbUpdates: {
+      'data/mysteryBounty/revealedAt': nowMs,
+      'data/mysteryBounty/revealedByKidId': kidId
+    },
+    alert: {
+      type: 'mystery_bounty',
+      targetRole: 'all',
+      kidId,
+      title: `${kidName} opened the Golden Envelope!`,
+      body: `${revealed.icon} ${revealed.title} (+${revealed.valueDb} DB bounty)!`,
+      celebrate: true
+    },
+    result: revealed
+  };
+}
+
+/**
+ * KID-06: Equip an unlocked Banknote Foil Theme and/or Avatar Frame.
+ * Kid-initiated — omits root `updatedAt` for RTDB rule safety.
+ */
+export function buildSetKidCosmeticsMutation(
+  currentData: RoomData,
+  kidId: string,
+  patch: { banknoteTheme?: BanknoteThemeId; avatarFrame?: AvatarFrameId },
+  nowMs = Date.now()
+): MutationPlan<void> {
+  const nextData = normalizeRoomData(structuredClone(currentData));
+  const kid = nextData.kids[kidId];
+  if (!kid) throw new Error('Child profile not found.');
+
+  const unlocks = getKidCosmeticUnlocks(nextData, kidId, nowMs);
+  const rtdbUpdates: Record<string, unknown> = {};
+
+  if (patch.banknoteTheme !== undefined) {
+    const target = unlocks.themes.find((t) => t.id === patch.banknoteTheme);
+    if (!target || !target.unlocked) {
+      throw new Error('This banknote foil theme is still locked.');
+    }
+    kid.banknoteTheme = patch.banknoteTheme;
+    rtdbUpdates[`data/kids/${kidId}/banknoteTheme`] = patch.banknoteTheme;
+  }
+
+  if (patch.avatarFrame !== undefined) {
+    const target = unlocks.frames.find((f) => f.id === patch.avatarFrame);
+    if (!target || !target.unlocked) {
+      throw new Error('This avatar frame is still locked.');
+    }
+    kid.avatarFrame = patch.avatarFrame;
+    rtdbUpdates[`data/kids/${kidId}/avatarFrame`] = patch.avatarFrame;
+  }
+
+  return { nextData, rtdbUpdates, result: undefined };
 }

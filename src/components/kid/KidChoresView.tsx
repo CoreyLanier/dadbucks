@@ -9,6 +9,7 @@ import { fireConfetti } from '../../utils/celebrate';
 import { compressProofPhoto, PHOTO_PROOF_RETENTION_DAYS, type CompressedPhotoResult } from '../../utils/imageCompress';
 import { isSpeechSupported, speakText } from '../../utils/speech';
 import { ROUTINE_SLOT_META, RoutineRunnerModal } from './RoutineRunnerModal';
+import { MysteryBountyCard } from '../shared/MysteryBountyCard';
 
 interface KidChoresViewProps {
   data: RoomData;
@@ -364,6 +365,7 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
 
   return (
     <div>
+      <MysteryBountyCard data={data} role="kid" kidId={kidId} adapter={adapter} />
       {openRoutineSlots.length > 0 && (
         <div className="routine-hero mb-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">

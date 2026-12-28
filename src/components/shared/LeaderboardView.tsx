@@ -49,7 +49,7 @@ export function LeaderboardView({ data, role, currentKidId }: LeaderboardViewPro
                 <div style={{ fontSize: '1.3rem', fontWeight: 900, minWidth: 32, textAlign: 'center' }}>
                   {medal}
                 </div>
-                <div className="row-icon" style={{ borderColor: row.color }}>
+                <div className={`row-icon avatar-frame-${row.avatarFrame ?? 'none'}`} style={{ borderColor: row.color }}>
                   {row.avatar}
                 </div>
                 <div style={{ minWidth: 0 }}>

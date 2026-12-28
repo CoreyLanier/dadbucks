@@ -386,6 +386,7 @@ export function evaluateFamilyQuestProgress(
         kidId: kid.id,
         name: kid.name,
         avatar: kid.avatar,
+        avatarFrame: kid.avatarFrame ?? 'none',
         color: kid.color,
         count
       };
@@ -409,6 +410,7 @@ export interface LeaderboardRow {
   kidId: string;
   name: string;
   avatar: string;
+  avatarFrame?: KidProfile['avatarFrame'];
   color: string;
   rank: number;
   weeklyChores: number;
@@ -434,6 +436,7 @@ export function computeLeaderboard(
         kidId: kid.id,
         name: kid.name,
         avatar: kid.avatar,
+        avatarFrame: kid.avatarFrame ?? 'none',
         color: kid.color,
         weeklyChores: b.weeklyChoresCompleted,
         totalChores: b.totalChoresCompleted,

@@ -58,8 +58,8 @@ We use a **2-tier Guided Loop**:
 - [x] `BLAZE-04` Atomic parent callable Functions (`atomicResolveChoreClaim`, `atomicResolveRedemption`) & 3:00 AM daily Cloud Snapshots scheduler (`dailyRoomSnapshots`).
 - [x] `QA-04` Firebase RTDB Emulator Rules integration test suite (`tests/rules/database.rules.mjs`, `npm run test:rules` in CI) + deterministic rules policy audit (`rulesPolicy.test.ts`).
 
-## Phase 3 — Family Rituals, Themes & Shareable Onboarding *(Firebase Blaze)*
-- 60-Second "Sunday Family Mint Review" (`PAR-04`).
-- Weekend Mystery Bounties ("Golden Envelope") (`GAME-04`).
-- Unlockable Banknote Foil Themes & Avatar Frames (`KID-06`).
-- 3-Step Family Setup Wizard for friend/family rooms (`UI-03`).
+## Phase 3 — Family Rituals, Themes & Shareable Onboarding *(Firebase Blaze)* ✅ Complete
+- [x] `PAR-04` 60-Second "Sunday Family Mint Review" (`SundayMintReviewModal`, `computeSundayMintReview`).
+- [x] `GAME-04` Weekend Mystery Bounties ("Golden Envelope" — `MysteryBountyCard`, `MYSTERY_BOUNTY_DECK`, sealed-until-revealed bounty flow).
+- [x] `KID-06` Unlockable Banknote Foil Themes (5) & Avatar Frames (5) earned from milestones (`Mint Wardrobe` + `phase3-features.css`).
+- [x] `UI-03` 3-Step Family Setup Wizard for friend/family rooms (`AuthGate` stepper, Room Code generator, per-kid Age UI Mode & starter quest toggle).

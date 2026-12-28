@@ -6,6 +6,7 @@ import './styles/theme.css';
 import './styles/app.css';
 import './styles/phase1-features.css';
 import './styles/phase2-features.css';
+import './styles/phase3-features.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

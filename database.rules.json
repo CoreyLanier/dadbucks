@@ -76,6 +76,14 @@
                 ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",
                 ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64)"
               },
+              "banknoteTheme": {
+                ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",
+                ".validate": "newData.val() === 'classic_mint' || newData.val() === 'gold_bullion' || newData.val() === 'aurora_holo' || newData.val() === 'midnight_sapphire' || newData.val() === 'crimson_royal'"
+              },
+              "avatarFrame": {
+                ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",
+                ".validate": "newData.val() === 'none' || newData.val() === 'emerald_ring' || newData.val() === 'flame_aura' || newData.val() === 'gold_laurel' || newData.val() === 'diamond_prism'"
+              },
               "customGoal": {
                 ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",
                 "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
@@ -140,6 +148,16 @@
           "requests": {
             "$reqId": {
               ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || (!newData.exists() && data.exists() && data.child('status').val() === 'pending' && data.child('fromKidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val()) || (!data.exists() && newData.child('status').val() === 'pending' && newData.child('fromKidId').val() === data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() && newData.child('amountDb').isNumber() && newData.child('amountDb').val() >= 1 && newData.child('amountDb').val() <= 10000))"
+            }
+          },
+          "mysteryBounty": {
+            "revealedAt": {
+              ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || (!data.exists() && data.parent().child('choreId').isString() && data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').isString()))",
+              ".validate": "newData.isNumber()"
+            },
+            "revealedByKidId": {
+              ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || (!data.exists() && data.parent().child('choreId').isString() && data.parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === newData.val()))",
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
             }
           }
         },

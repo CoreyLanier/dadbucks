@@ -1,0 +1,175 @@
+/* Phase 3 — Banknote Foil Themes, Avatar Frames, Golden Envelope, Sunday Mint Review & Setup Wizard */
+
+/* KID-06: Unlockable Banknote Foil Themes */
+.banknote-card.foil-gold_bullion {
+  background-color: #6b4400;
+  background-image:
+    radial-gradient(rgba(255, 241, 178, 0.22) 1px, transparent 1px),
+    linear-gradient(135deg, #925c04 0%, #c4840e 45%, #7a4c00 100%);
+  color: #fffbeb;
+}
+
+.banknote-card.foil-aurora_holo {
+  background-color: #164e63;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.18) 1px, transparent 1px),
+    linear-gradient(135deg, #0f766e 0%, #2563eb 52%, #7c3aed 100%);
+  color: #f8fafc;
+}
+
+.banknote-card.foil-midnight_sapphire {
+  background-color: #0f172a;
+  background-image:
+    radial-gradient(rgba(147, 197, 253, 0.2) 1px, transparent 1px),
+    linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #0c4a6e 100%);
+  color: #eff6ff;
+}
+
+.banknote-card.foil-crimson_royal {
+  background-color: #581c36;
+  background-image:
+    radial-gradient(rgba(253, 224, 71, 0.2) 1px, transparent 1px),
+    linear-gradient(135deg, #7f1d1d 0%, #9d174d 55%, #4c1d95 100%);
+  color: #fff1f2;
+}
+
+/* KID-06: Unlockable Avatar Frames */
+.avatar-frame-emerald_ring {
+  box-shadow: 0 0 0 2.5px #10b981, 0 0 0 5px rgba(16, 185, 129, 0.22);
+}
+
+.avatar-frame-flame_aura {
+  box-shadow: 0 0 0 2.5px #f97316, 0 0 10px rgba(249, 115, 22, 0.45);
+}
+
+.avatar-frame-gold_laurel {
+  box-shadow: 0 0 0 3px #f59e0b, 0 0 0 6px rgba(245, 158, 11, 0.24);
+}
+
+.avatar-frame-diamond_prism {
+  box-shadow: 0 0 0 2.5px #38bdf8, 0 0 12px rgba(139, 92, 246, 0.55);
+}
+
+/* Wardrobe Grid */
+.wardrobe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.wardrobe-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--md-sys-color-outline-variant, var(--border));
+  background: var(--md-sys-color-surface-container, var(--surface-2));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wardrobe-tile.active {
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+}
+
+.wardrobe-tile.locked {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.wardrobe-swatch {
+  width: 100%;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.wardrobe-swatch.foil-classic_mint {
+  background: linear-gradient(135deg, #064e3b, #10b981);
+}
+.wardrobe-swatch.foil-gold_bullion {
+  background: linear-gradient(135deg, #925c04, #eab308);
+}
+.wardrobe-swatch.foil-aurora_holo {
+  background: linear-gradient(135deg, #0f766e, #2563eb, #7c3aed);
+}
+.wardrobe-swatch.foil-midnight_sapphire {
+  background: linear-gradient(135deg, #0f172a, #1d4ed8);
+}
+.wardrobe-swatch.foil-crimson_royal {
+  background: linear-gradient(135deg, #7f1d1d, #9d174d, #4c1d95);
+}
+
+/* GAME-04: Weekend Mystery Bounty ("Golden Envelope") */
+.golden-envelope-card {
+  border-radius: var(--md-sys-shape-lg, 18px);
+  border: 1.5px solid rgba(245, 158, 11, 0.6);
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.18), rgba(245, 158, 11, 0.08));
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.golden-envelope-card.revealed {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(16, 185, 129, 0.08));
+}
+
+/* PAR-04: Sunday Family Mint Review */
+.mint-review-steps {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.mint-step-pill {
+  flex: 1;
+  text-align: center;
+  padding: 6px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  background: var(--md-sys-color-surface-container, var(--surface-2));
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.mint-step-pill.active {
+  background: var(--md-sys-color-primary-container, rgba(16, 185, 129, 0.18));
+  color: var(--md-sys-color-on-primary-container, var(--emerald));
+  border-color: var(--emerald);
+}
+
+/* UI-03: 3-Step Family Setup Wizard */
+.wizard-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.wizard-step-chip {
+  padding: 6px 8px;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  background: var(--md-sys-color-surface-container, var(--surface-2));
+  color: var(--text-muted);
+}
+
+.wizard-step-chip.active {
+  border-color: var(--emerald);
+  background: var(--md-sys-color-primary-container, rgba(16, 185, 129, 0.16));
+  color: var(--md-sys-color-on-primary-container, var(--emerald));
+}
+
+.wizard-step-chip.done {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--emerald);
+}

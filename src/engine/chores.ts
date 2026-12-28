@@ -320,7 +320,11 @@ export function getChoresForKid(
 
   const chores = Object.values(data.chores).sort((a, b) => b.createdAt - a.createdAt);
 
+  const hiddenMysteryChoreId =
+    data.mysteryBounty && !data.mysteryBounty.revealedAt ? data.mysteryBounty.choreId : null;
+
   for (const chore of chores) {
+    if (hiddenMysteryChoreId && chore.id === hiddenMysteryChoreId) continue;
     if (!isChoreScheduledForNow(chore, nowMs, timeZone)) continue;
 
     const isBounty = chore.assignmentType === 'bounty';

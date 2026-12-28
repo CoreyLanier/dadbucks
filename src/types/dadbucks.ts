@@ -28,6 +28,7 @@ export interface RoomSettings {
   quietHoursEnabled?: boolean;
   quietHoursStart?: string; // HH:mm in room time zone (default 21:00)
   quietHoursEnd?: string; // HH:mm in room time zone (default 07:00)
+  lastMintReviewWeekKey?: string; // YYYY-Www of last completed Sunday Mint Review (PAR-04)
   streakPauseActive?: boolean;
   streakPauseReason?: string;
   streakPauseStartedDate?: string; // YYYY-MM-DD in room time zone
@@ -92,12 +93,41 @@ export interface FamilyQuest {
   createdAt: number;
 }
 
+export type BanknoteThemeId =
+  | 'classic_mint'
+  | 'gold_bullion'
+  | 'aurora_holo'
+  | 'midnight_sapphire'
+  | 'crimson_royal';
+
+export type AvatarFrameId =
+  | 'none'
+  | 'emerald_ring'
+  | 'flame_aura'
+  | 'gold_laurel'
+  | 'diamond_prism';
+
+export interface MysteryBounty {
+  id: string;
+  weekKey: string;
+  title: string;
+  description: string;
+  icon: string;
+  valueDb: number;
+  choreId: string;
+  revealedAt?: number;
+  revealedByKidId?: string;
+  createdAt: number;
+}
+
 export interface KidProfile {
   id: string;
   name: string;
   avatar: string;
   color: string;
   uiMode?: KidUiMode;
+  banknoteTheme?: BanknoteThemeId;
+  avatarFrame?: AvatarFrameId;
   activeGoalId?: string;
   customGoal?: CustomGoal;
   streakCurrent: number;
@@ -267,6 +297,7 @@ export interface AlertEvent {
     | 'streak_pause'
     | 'goal_fulfilled'
     | 'family_quest'
+    | 'mystery_bounty'
     | 'banner';
   targetRole: 'parent' | 'kid' | 'all';
   kidId?: string;
@@ -297,6 +328,7 @@ export interface RoomData {
   requests: Record<string, KidRequest>;
   ledger: Record<string, LedgerEntry>;
   familyQuest?: FamilyQuest;
+  mysteryBounty?: MysteryBounty;
 }
 
 export interface PendingDevice {

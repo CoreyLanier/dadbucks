@@ -1,6 +1,8 @@
 import type {
   AlertEvent,
   ApprovedKidDevice,
+  AvatarFrameId,
+  BanknoteThemeId,
   Chore,
   CloudSnapshot,
   CustomGoal,
@@ -8,6 +10,7 @@ import type {
   KidUiMode,
   LedgerEntry,
   LedgerEntryType,
+  MysteryBounty,
   ParentAccessState,
   PendingDevice,
   RewardItem,
@@ -16,7 +19,7 @@ import type {
   RoomSettings,
   SessionState
 } from '../types/dadbucks';
-import type { PhotoProofPayload } from '../engine/mutations';
+import type { MysteryBountyInput, PhotoProofPayload } from '../engine/mutations';
 
 export type SyncStatus = 'live' | 'syncing' | 'offline' | 'demo' | 'error';
 
@@ -30,8 +33,10 @@ export interface CreateRoomInput {
     name: string;
     avatar: string;
     color: string;
+    uiMode?: KidUiMode;
   }>;
   includeStarterPack: boolean;
+  includeStarterQuest?: boolean;
 }
 
 export interface DiagnosticsInfo {
@@ -153,6 +158,12 @@ export interface RoomDataAdapter {
     } | null
   ): Promise<void>;
   claimFamilyQuest(): Promise<{ bonusDbPerKid: number; rewardedKids: number }>;
+  setMysteryBounty(bounty: MysteryBountyInput | null): Promise<void>;
+  revealMysteryBounty(kidId: string): Promise<MysteryBounty>;
+  setKidCosmetics(
+    kidId: string,
+    patch: { banknoteTheme?: BanknoteThemeId; avatarFrame?: AvatarFrameId }
+  ): Promise<void>;
 
   // Snapshots & Backups
   saveCloudSnapshot(label: string, trigger?: CloudSnapshot['trigger']): Promise<CloudSnapshot>;
