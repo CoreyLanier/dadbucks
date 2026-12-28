@@ -1,18 +1,5 @@
 export type Role = 'parent' | 'kid';
 
-export interface PasswordRecord {
-  salt: string;
-  hash: string;
-  kdf: 'pbkdf2';
-}
-
-export interface RoomAuth {
-  adultSalt: string;
-  adultHash: string;
-  adultKdf: 'pbkdf2';
-  kids: Record<string, PasswordRecord>;
-}
-
 export type BannerStyle = 'emerald' | 'gold' | 'blue' | 'purple';
 
 export interface RoomSettings {
@@ -244,11 +231,41 @@ export interface ApprovedKidDevice {
   approvedAt?: number;
 }
 
+export interface ParentProfileRecord {
+  email?: string;
+  label: string;
+  approvedAt: number;
+}
+
+export interface PendingParent {
+  uid: string;
+  email: string;
+  label: string;
+  createdAt: number;
+}
+
+export interface ApprovedParent {
+  uid: string;
+  email?: string;
+  label: string;
+  isOwner: boolean;
+  approvedAt?: number;
+}
+
+export interface ParentAccessState {
+  ownerUid: string | null;
+  currentUid: string | null;
+  isOwner: boolean;
+  pending: PendingParent[];
+  approved: ApprovedParent[];
+}
+
 export interface RoomDocument {
   updatedAt: number;
   ownerUid?: string;
   parentUids?: Record<string, boolean>;
-  auth: RoomAuth;
+  parentProfiles?: Record<string, ParentProfileRecord>;
+  pendingParents?: Record<string, Omit<PendingParent, 'uid'>>;
   data: RoomData;
   snapshots?: Record<string, CloudSnapshot>;
   alerts?: Record<string, AlertEvent>;
@@ -259,7 +276,6 @@ export interface SessionState {
   roomId: string;
   role: Role;
   kidId?: string;
-  authHash?: string;
   ownerEmail?: string | null;
 }
 

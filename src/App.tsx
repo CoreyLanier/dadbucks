@@ -25,7 +25,12 @@ import { getChoresForKid } from './engine/chores';
 import type { CreateRoomInput, RoomDataAdapter, SyncStatus } from './services/dataAdapter';
 import { FirebaseRoomAdapter } from './services/firebaseAdapter';
 import { DEMO_ROOM_ID, LocalDemoAdapter } from './services/localDemoAdapter';
-import { loadSession, saveSession } from './services/offlineStore';
+import {
+  loadLastReadAlertsAt,
+  loadSession,
+  saveLastReadAlertsAt,
+  saveSession
+} from './services/offlineStore';
 import type {
   AlertEvent,
   CloudSnapshot,
@@ -176,9 +181,12 @@ export function App() {
   const [activeTab, setActiveTab] = useState<string>('home');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifsOpen, setNotifsOpen] = useState(false);
-  const [lastReadAlertsAt, setLastReadAlertsAt] = useState<number>(Date.now());
+  const [lastReadAlertsAt, setLastReadAlertsAt] = useState<number>(() =>
+    session ? loadLastReadAlertsAt(session) : Date.now()
+  );
+  const [modalPrevReadAt, setModalPrevReadAt] = useState<number>(0);
   const seenAlertIds = useRef<Set<string>>(new Set());
-  const initializedAlerts = useRef(false);
+  const sessionSubscribedAt = useRef<number>(Date.now());
 
   const demoAdapter = useMemo(() => new LocalDemoAdapter(), []);
   const firebaseAdapter = useMemo(() => new FirebaseRoomAdapter(), []);
@@ -220,13 +228,21 @@ export function App() {
     root.setProperty('--md-sys-color-on-secondary-container', palette.onSecondaryContainer);
   }, [roomData?.settings.accentColor, theme]);
 
+  // Sync persisted unread-alert watermark whenever room / role / kid changes
+  useEffect(() => {
+    if (!session) return;
+    setLastReadAlertsAt(loadLastReadAlertsAt(session));
+  }, [session]);
+
   // Subscribe to active room
   useEffect(() => {
     if (!session) {
       setRoomData(null);
+      setAlerts([]);
+      setSnapshots([]);
       return;
     }
-    initializedAlerts.current = false;
+    sessionSubscribedAt.current = Date.now();
     seenAlertIds.current.clear();
     const unsub = adapter.subscribeRoom(
       session.roomId,
@@ -235,22 +251,19 @@ export function App() {
         setAlerts(nextAlerts);
         setSnapshots(nextSnaps);
 
-        // Live alert watcher for newly arriving events
-        if (!initializedAlerts.current) {
-          for (const a of nextAlerts) seenAlertIds.current.add(a.id);
-          initializedAlerts.current = true;
-        } else {
-          for (const a of nextAlerts) {
-            if (seenAlertIds.current.has(a.id)) continue;
-            seenAlertIds.current.add(a.id);
-            const matchesParent = session.role === 'parent' && a.targetRole === 'parent';
-            const matchesKid =
-              session.role === 'kid' && a.targetRole === 'kid' && a.kidId === session.kidId;
-            if (matchesParent || matchesKid || a.targetRole === 'all') {
-              if (a.celebrate) fireConfetti();
-              showToast(a.title, a.celebrate ? 'gold' : 'default');
-              showBrowserNotification(a.title, a.body);
-            }
+        // Live alert watcher: only pop toast/confetti/browser notification for events
+        // created after this session subscribed so historical alerts never replay on reload.
+        for (const a of nextAlerts) {
+          if (seenAlertIds.current.has(a.id)) continue;
+          seenAlertIds.current.add(a.id);
+          if (a.createdAt <= sessionSubscribedAt.current) continue;
+          const matchesParent = session.role === 'parent' && a.targetRole === 'parent';
+          const matchesKid =
+            session.role === 'kid' && a.targetRole === 'kid' && a.kidId === session.kidId;
+          if (matchesParent || matchesKid || a.targetRole === 'all') {
+            if (a.celebrate) fireConfetti();
+            showToast(a.title, a.celebrate ? 'gold' : 'default');
+            showBrowserNotification(a.title, a.body, { tag: a.id });
           }
         }
       },
@@ -262,6 +275,24 @@ export function App() {
     return unsub;
   }, [session, adapter, showToast]);
 
+  // Keep persisted read watermark current while NotificationsModal is open
+  useEffect(() => {
+    if (!notifsOpen || !session) return;
+    const latestVisible = alerts.reduce((max, a) => {
+      const relevant =
+        a.targetRole === 'all' ||
+        (session.role === 'parent'
+          ? a.targetRole === 'parent'
+          : a.targetRole === 'kid' && a.kidId === session.kidId);
+      return relevant && a.createdAt > max ? a.createdAt : max;
+    }, 0);
+    const nextReadAt = Math.max(Date.now(), latestVisible);
+    if (nextReadAt > lastReadAlertsAt) {
+      setLastReadAlertsAt(nextReadAt);
+      saveLastReadAlertsAt(session, nextReadAt);
+    }
+  }, [notifsOpen, alerts, session, lastReadAlertsAt]);
+
   const startDemo = () => {
     const next: SessionState = { mode: 'demo', roomId: DEMO_ROOM_ID, role: 'parent' };
     saveSession(next);
@@ -271,6 +302,12 @@ export function App() {
 
   const handleOpenRoomAsParent = async (roomId: string) => {
     const next = await firebaseAdapter.openRoomAsParent(roomId);
+    saveSession(next);
+    setSession(next);
+    setActiveTab('home');
+  };
+
+  const handleParentApproved = (next: SessionState) => {
     saveSession(next);
     setSession(next);
     setActiveTab('home');
@@ -321,6 +358,11 @@ export function App() {
         onStartDemo={startDemo}
         onOpenRoomAsParent={handleOpenRoomAsParent}
         onCreateRoom={handleCreateRoom}
+        onRequestCoParent={(rid, label, onApproved, onErr) =>
+          firebaseAdapter.requestCoParentAccess(rid, label, onApproved, onErr)
+        }
+        onCancelCoParentRequest={(rid) => firebaseAdapter.cancelCoParentRequest(rid)}
+        onParentApproved={handleParentApproved}
         onRequestKidDevice={(rid, label, onApproved, onErr) =>
           firebaseAdapter.requestKidDeviceAccess(rid, label, onApproved, onErr)
         }
@@ -405,8 +447,19 @@ export function App() {
       onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       unreadAlertCount={unreadCount}
       onOpenNotifications={() => {
+        setModalPrevReadAt(lastReadAlertsAt);
+        const latestVisible = alerts.reduce((max, a) => {
+          const relevant =
+            a.targetRole === 'all' ||
+            (session.role === 'parent'
+              ? a.targetRole === 'parent'
+              : a.targetRole === 'kid' && a.kidId === activeKidId);
+          return relevant && a.createdAt > max ? a.createdAt : max;
+        }, 0);
+        const nextReadAt = Math.max(Date.now(), latestVisible);
+        setLastReadAlertsAt(nextReadAt);
+        saveLastReadAlertsAt(session, nextReadAt);
         setNotifsOpen(true);
-        setLastReadAlertsAt(Date.now());
       }}
       onOpenSettings={session.role === 'parent' ? () => setSettingsOpen(true) : undefined}
       onLock={handleLock}
@@ -471,6 +524,7 @@ export function App() {
           alerts={alerts}
           role={session.role}
           kidId={activeKidId}
+          previousLastReadAt={modalPrevReadAt}
           onClose={() => setNotifsOpen(false)}
         />
       )}

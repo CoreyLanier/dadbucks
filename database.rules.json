@@ -7,18 +7,46 @@
       ".write": false,
       "$roomId": {
         ".read": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.child('ownerUid').val() === auth.uid || data.child('parentUids').child(auth.uid).val() === true)) || data.child('kidUids').child(auth.uid).child('kidId').isString())",
-        ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((!data.exists() && newData.child('ownerUid').val() === auth.uid && newData.child('parentUids').child(auth.uid).val() === true) || (data.exists() && (data.child('ownerUid').val() === auth.uid || data.child('parentUids').child(auth.uid).val() === true)))",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && !data.exists() && newData.child('ownerUid').val() === auth.uid && newData.child('parentUids').child(auth.uid).val() === true",
+        "updatedAt": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)",
+          ".validate": "newData.isNumber()"
+        },
         "ownerUid": {
           ".validate": "newData.isString() && ((!data.exists() && newData.val() === auth.uid) || (data.exists() && newData.val() === data.val()))"
         },
         "parentUids": {
           "$uid": {
-            ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((!data.parent().parent().exists() && $uid === auth.uid) || data.parent().parent().child('ownerUid').val() === auth.uid)",
+            ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (auth.uid == $uid || data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)",
+            ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((!data.parent().parent().exists() && $uid === auth.uid) || (data.parent().parent().child('ownerUid').val() === auth.uid && (newData.exists() || $uid !== data.parent().parent().child('ownerUid').val())))",
             ".validate": "newData.isBoolean() && newData.val() === true"
+          }
+        },
+        "parentProfiles": {
+          "$uid": {
+            ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((!data.parent().parent().exists() && $uid === auth.uid) || (data.parent().parent().child('ownerUid').val() === auth.uid && (newData.exists() || $uid !== data.parent().parent().child('ownerUid').val())))",
+            "email": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 120)" },
+            "label": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60" },
+            "approvedAt": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "pendingParents": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && data.parent().child('ownerUid').val() === auth.uid",
+          "$uid": {
+            ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (auth.uid == $uid || data.parent().parent().child('ownerUid').val() === auth.uid)",
+            ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((auth.uid == $uid && (!data.exists() || !newData.exists()) && data.parent().parent().child('ownerUid').exists()) || data.parent().parent().child('ownerUid').val() === auth.uid)",
+            "email": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 120)" },
+            "label": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60" },
+            "createdAt": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
           }
         },
         "auth": {
           ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)"
+        },
+        "snapshots": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)"
         },
         "kidUids": {
           "$uid": {
@@ -41,6 +69,7 @@
           }
         },
         "data": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)",
           "kids": {
             "$kidId": {
               "activeGoalId": {

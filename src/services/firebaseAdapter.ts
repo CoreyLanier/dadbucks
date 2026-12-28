@@ -40,10 +40,6 @@ import {
   getChorePeriodKey,
   getRoomDateKey
 } from '../engine/chores';
-import {
-  createPasswordRecord,
-  validateUniquePasswords
-} from '../engine/crypto';
 import { computeUpdatedStreak, evaluateNewBadges } from '../engine/gamification';
 import {
   defaultSettings,
@@ -55,16 +51,19 @@ import {
 import type {
   AlertEvent,
   ApprovedKidDevice,
+  ApprovedParent,
   Chore,
   CloudSnapshot,
   CustomGoal,
   KidRequestType,
   LedgerEntry,
   LedgerEntryType,
+  ParentAccessState,
+  ParentProfileRecord,
   PendingDevice,
+  PendingParent,
   RewardItem,
   Role,
-  RoomAuth,
   RoomData,
   RoomDocument,
   RoomSettings,
@@ -102,11 +101,11 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   private auth: Auth | null = null;
   private db: Database | null = null;
   private uid: string | null = null;
+  private ownerUid: string | null = null;
   private roomId = '';
   private role: Role = 'kid';
   private cachedData: RoomData | null = null;
   private cachedSnapshots: Record<string, CloudSnapshot> = {};
-  private cachedAuth: RoomAuth | null = null;
   private appCheckStatus: DiagnosticsInfo['appCheck'] = RECAPTCHA_SITE_KEY ? 'init' : 'disabled';
   private authStatus: DiagnosticsInfo['auth'] = 'init';
   private lastError: string | null = null;
@@ -293,13 +292,6 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     if (cleanId.length < 3) throw new Error('Room ID must be at least 3 letters or numbers.');
     if (input.kids.length === 0) throw new Error('Add at least one child profile.');
 
-    const check = validateUniquePasswords(
-      input.adultPassword || 'parent-managed',
-      input.kids.map((k) => ({ name: k.name, password: k.password || `${k.name}-kid` })),
-      { allowBlankAdult: true, allowBlankKids: true }
-    );
-    if (!check.valid) throw new Error(check.error);
-
     const { uid, email, db } = await this.ensureParentSignedIn();
     try {
       const existing = await get(ref(db, `${this.roomPath(cleanId)}/updatedAt`));
@@ -310,9 +302,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
       if (!isPermissionDeniedError(err)) throw err;
     }
 
-    const adultRec = await createPasswordRecord(input.adultPassword || generateId('pw'));
     const kids: RoomData['kids'] = {};
-    const kidAuth: RoomAuth['kids'] = {};
     const kidOrder: string[] = [];
 
     for (const k of input.kids) {
@@ -327,7 +317,6 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
         streakBest: 0,
         badges: {}
       };
-      kidAuth[kidId] = await createPasswordRecord(k.password || generateId('kpw'));
     }
 
     const nowMs = Date.now();
@@ -360,15 +349,17 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
       });
     }
 
+    const ownerLabel = (email ? email.split('@')[0] : 'Room Owner').slice(0, 60) || 'Room Owner';
     const doc: RoomDocument = {
       updatedAt: nowMs,
       ownerUid: uid,
       parentUids: { [uid]: true },
-      auth: {
-        adultSalt: adultRec.salt,
-        adultHash: adultRec.hash,
-        adultKdf: 'pbkdf2',
-        kids: kidAuth
+      parentProfiles: {
+        [uid]: {
+          email: (email ?? '').trim().slice(0, 120),
+          label: ownerLabel,
+          approvedAt: nowMs
+        }
       },
       data: normalizeRoomData({
         settings: defaultSettings({
@@ -398,8 +389,8 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     }
     this.roomId = cleanId;
     this.role = 'parent';
+    this.ownerUid = uid;
     this.cachedData = doc.data;
-    this.cachedAuth = doc.auth;
     await cacheRoomData(cleanId, doc.data);
     return { mode: 'firebase', roomId: cleanId, role: 'parent', ownerEmail: email };
   }
@@ -493,15 +484,111 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     return unsub;
   }
 
-  async joinRoom(roomId: string, _password: string): Promise<SessionState> {
-    // Legacy password-based join is disabled in favor of Firebase Auth (parents)
-    // and parent-approved device pairing (kids) to prevent hash-copy bypasses.
-    return this.openRoomAsParent(roomId);
+  async requestCoParentAccess(
+    roomId: string,
+    label: string,
+    onApproved: (session: SessionState) => void,
+    onError: (message: string) => void
+  ): Promise<() => void> {
+    const cleanId = sanitizeRoomId(roomId);
+    if (cleanId.length < 3) throw new Error('Enter a valid Room ID.');
+
+    const { uid, email, db } = await this.ensureParentSignedIn();
+    const fallbackLabel = email ? email.split('@')[0] : 'Co-Parent';
+    const cleanLabel = label.trim().slice(0, 60) || fallbackLabel.slice(0, 60) || 'Co-Parent';
+
+    // Check if this parent account already has access
+    let existingParent;
+    try {
+      existingParent = await get(ref(db, `${this.roomPath(cleanId)}/parentUids/${uid}`));
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        throw new Error(
+          `Permission denied checking access for room "${cleanId}". Make sure the latest database.rules.json is published.`
+        );
+      }
+      throw err;
+    }
+    if (existingParent.exists() && existingParent.val() === true) {
+      const session = await this.openRoomAsParent(cleanId);
+      onApproved(session);
+      return () => {};
+    }
+
+    // Submit pending co-parent request if not already pending
+    let pendingSnap;
+    try {
+      pendingSnap = await get(ref(db, `${this.roomPath(cleanId)}/pendingParents/${uid}`));
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        throw new Error(
+          `Permission denied requesting co-parent access to room "${cleanId}". Make sure the latest database.rules.json is published.`
+        );
+      }
+      throw err;
+    }
+
+    if (!pendingSnap.exists()) {
+      try {
+        await set(ref(db, `${this.roomPath(cleanId)}/pendingParents/${uid}`), {
+          email: (email ?? '').trim().slice(0, 120),
+          label: cleanLabel,
+          createdAt: Date.now()
+        });
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          throw new Error(
+            `Room "${cleanId}" was not found or cannot accept co-parent requests. Double-check the Room ID with the room owner.`
+          );
+        }
+        throw err;
+      }
+    }
+
+    let resolved = false;
+    const unsub = onValue(
+      ref(db, `${this.roomPath(cleanId)}/parentUids/${uid}`),
+      (snap) => {
+        if (resolved) return;
+        if (snap.exists() && snap.val() === true) {
+          resolved = true;
+          unsub();
+          void this.openRoomAsParent(cleanId)
+            .then((session) => onApproved(session))
+            .catch((err) => onError(err instanceof Error ? err.message : String(err)));
+        }
+      },
+      (err) => {
+        if (resolved) return;
+        if (isPermissionDeniedError(err)) {
+          onError(`Permission denied watching co-parent approval for room "${cleanId}".`);
+        } else {
+          onError(err.message);
+        }
+      }
+    );
+
+    return () => {
+      resolved = true;
+      unsub();
+    };
+  }
+
+  async cancelCoParentRequest(roomId: string): Promise<void> {
+    const cleanId = sanitizeRoomId(roomId);
+    if (cleanId.length < 3) return;
+    const { uid, db } = await this.ensureParentSignedIn();
+    try {
+      await remove(ref(db, `${this.roomPath(cleanId)}/pendingParents/${uid}`));
+    } catch {
+      // Ignore if already removed or offline
+    }
   }
 
   async lockRoom(): Promise<void> {
     if (!this.roomId || !this.uid || !this.db) {
       this.roomId = '';
+      this.ownerUid = null;
       this.cachedData = null;
       return;
     }
@@ -513,7 +600,157 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
       // ignore if offline
     }
     this.roomId = '';
+    this.ownerUid = null;
     this.cachedData = null;
+  }
+
+  subscribeParents(onUpdate: (state: ParentAccessState) => void): () => void {
+    let ownerUid: string | null = null;
+    let currentUid: string | null = null;
+    let parentUids: Record<string, boolean> = {};
+    let profiles: Record<string, ParentProfileRecord> = {};
+    let pending: PendingParent[] = [];
+    let pendingUnsub: Unsubscribe | null = null;
+    const unsubs: Unsubscribe[] = [];
+    let cancelled = false;
+
+    const emit = () => {
+      const uids = new Set<string>(Object.keys(parentUids).filter((id) => parentUids[id] === true));
+      if (ownerUid) uids.add(ownerUid);
+      const approved: ApprovedParent[] = Array.from(uids)
+        .map((uid) => {
+          const prof = profiles[uid];
+          const isOwner = ownerUid === uid;
+          return {
+            uid,
+            email: prof?.email || undefined,
+            label: prof?.label || (isOwner ? 'Room Owner' : 'Co-Parent'),
+            isOwner,
+            approvedAt: prof?.approvedAt
+          };
+        })
+        .sort((a, b) => {
+          if (a.isOwner !== b.isOwner) return a.isOwner ? -1 : 1;
+          return (a.approvedAt ?? 0) - (b.approvedAt ?? 0);
+        });
+
+      onUpdate({
+        ownerUid,
+        currentUid,
+        isOwner: Boolean(ownerUid && currentUid && ownerUid === currentUid),
+        pending: ownerUid === currentUid ? pending : [],
+        approved
+      });
+    };
+
+    void (async () => {
+      try {
+        const { uid, db } = await this.ensureParentSignedIn();
+        if (cancelled) return;
+        currentUid = uid;
+
+        unsubs.push(
+          onValue(ref(db, `${this.roomPath()}/ownerUid`), (snap) => {
+            ownerUid = snap.exists() ? String(snap.val()) : null;
+            this.ownerUid = ownerUid;
+            if (ownerUid && ownerUid === currentUid && !pendingUnsub) {
+              pendingUnsub = onValue(ref(db, `${this.roomPath()}/pendingParents`), (pSnap) => {
+                const raw =
+                  (pSnap.val() as Record<string, { email?: string; label: string; createdAt: number }>) ??
+                  {};
+                pending = Object.entries(raw)
+                  .map(([pUid, v]) => ({
+                    uid: pUid,
+                    email: v.email ?? '',
+                    label: v.label,
+                    createdAt: v.createdAt
+                  }))
+                  .sort((a, b) => b.createdAt - a.createdAt);
+                emit();
+              });
+            } else if ((!ownerUid || ownerUid !== currentUid) && pendingUnsub) {
+              pendingUnsub();
+              pendingUnsub = null;
+              pending = [];
+            }
+            emit();
+          })
+        );
+
+        unsubs.push(
+          onValue(ref(db, `${this.roomPath()}/parentUids`), (snap) => {
+            parentUids = (snap.val() as Record<string, boolean>) ?? {};
+            emit();
+          })
+        );
+
+        unsubs.push(
+          onValue(ref(db, `${this.roomPath()}/parentProfiles`), (snap) => {
+            profiles = (snap.val() as Record<string, ParentProfileRecord>) ?? {};
+            emit();
+          })
+        );
+      } catch {
+        // Not signed in as parent
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (pendingUnsub) pendingUnsub();
+      for (const u of unsubs) u();
+    };
+  }
+
+  async approvePendingParent(uid: string, label: string, email?: string): Promise<void> {
+    const { db } = await this.ensureParentSignedIn();
+    const cleanLabel = label.trim().slice(0, 60) || 'Co-Parent';
+    try {
+      await update(ref(db, this.roomPath()), {
+        [`parentUids/${uid}`]: true,
+        [`parentProfiles/${uid}`]: {
+          email: (email ?? '').trim().slice(0, 120),
+          label: cleanLabel,
+          approvedAt: Date.now()
+        },
+        [`pendingParents/${uid}`]: null
+      });
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        throw new Error('Only the room owner can approve co-parent access.');
+      }
+      throw err;
+    }
+  }
+
+  async rejectPendingParent(uid: string): Promise<void> {
+    const { db } = await this.ensureParentSignedIn();
+    try {
+      await remove(ref(db, `${this.roomPath()}/pendingParents/${uid}`));
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        throw new Error('Only the room owner can dismiss co-parent requests.');
+      }
+      throw err;
+    }
+  }
+
+  async revokeCoParent(uid: string): Promise<void> {
+    const { db } = await this.ensureParentSignedIn();
+    if (this.ownerUid && uid === this.ownerUid) {
+      throw new Error('The room owner cannot be revoked.');
+    }
+    try {
+      await update(ref(db, this.roomPath()), {
+        [`parentUids/${uid}`]: null,
+        [`parentProfiles/${uid}`]: null
+      });
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        throw new Error('Only the room owner can revoke co-parent access.');
+      }
+      throw err;
+    }
   }
 
   subscribeDevices(
@@ -637,12 +874,6 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
             if (this.cachedData) onData(this.cachedData, latestAlerts, latestSnapshots);
           })
         );
-
-        unsubs.push(
-          onValue(ref(db, `${this.roomPath()}/auth`), (snap) => {
-            if (snap.exists()) this.cachedAuth = snap.val() as RoomAuth;
-          })
-        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         this.lastError = msg;
@@ -666,14 +897,12 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     await this.applyUpdate({ updatedAt: Date.now(), 'data/settings': next });
   }
 
-  async addKid(input: { name: string; avatar: string; color: string; password: string }): Promise<string> {
+  async addKid(input: { name: string; avatar: string; color: string }): Promise<string> {
     const data = this.getData();
     const kidId = generateId('kid');
-    const rec = await createPasswordRecord(input.password);
     const nextOrder = [...data.kidOrder, kidId];
     await this.applyUpdate({
       updatedAt: Date.now(),
-      [`auth/kids/${kidId}`]: rec,
       'data/kidOrder': nextOrder,
       [`data/kids/${kidId}`]: {
         id: kidId,
@@ -703,30 +932,9 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     const data = this.getData();
     await this.applyUpdate({
       updatedAt: Date.now(),
-      [`auth/kids/${kidId}`]: null,
       [`data/kids/${kidId}`]: null,
       'data/kidOrder': data.kidOrder.filter((id) => id !== kidId)
     });
-  }
-
-  async rotatePasswords(input: {
-    newAdultPassword?: string;
-    kidPasswords?: Record<string, string>;
-  }): Promise<void> {
-    const updates: Record<string, unknown> = { updatedAt: Date.now() };
-    if (input.newAdultPassword) {
-      const rec = await createPasswordRecord(input.newAdultPassword);
-      updates['auth/adultSalt'] = rec.salt;
-      updates['auth/adultHash'] = rec.hash;
-      updates['auth/adultKdf'] = 'pbkdf2';
-    }
-    if (input.kidPasswords) {
-      for (const [kidId, pw] of Object.entries(input.kidPasswords)) {
-        if (!pw) continue;
-        updates[`auth/kids/${kidId}`] = await createPasswordRecord(pw);
-      }
-    }
-    await this.applyUpdate(updates);
   }
 
   async upsertChore(
@@ -1421,7 +1629,6 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   }
 
   getDiagnostics(): DiagnosticsInfo {
-    void this.cachedAuth;
     return {
       mode: 'firebase',
       online: typeof navigator !== 'undefined' ? navigator.onLine : true,

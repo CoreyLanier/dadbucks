@@ -7,9 +7,9 @@ import type {
   KidRequestType,
   LedgerEntry,
   LedgerEntryType,
+  ParentAccessState,
   PendingDevice,
   RewardItem,
-  Role,
   RoomData,
   RoomSettings,
   SessionState
@@ -23,12 +23,10 @@ export interface CreateRoomInput {
   roomIcon: string;
   accentColor: string;
   timeZone: string;
-  adultPassword: string;
   kids: Array<{
     name: string;
     avatar: string;
     color: string;
-    password: string;
   }>;
   includeStarterPack: boolean;
 }
@@ -47,7 +45,6 @@ export interface RoomDataAdapter {
   readonly mode: 'firebase' | 'demo';
 
   createRoom(input: CreateRoomInput): Promise<SessionState>;
-  joinRoom(roomId: string, password: string): Promise<SessionState>;
   lockRoom(): Promise<void>;
 
   subscribeRoom(
@@ -58,13 +55,9 @@ export interface RoomDataAdapter {
 
   // Settings & Kids
   updateSettings(patch: Partial<RoomSettings>): Promise<void>;
-  addKid(input: { name: string; avatar: string; color: string; password: string }): Promise<string>;
+  addKid(input: { name: string; avatar: string; color: string }): Promise<string>;
   updateKidProfile(kidId: string, patch: { name?: string; avatar?: string; color?: string }): Promise<void>;
   removeKid(kidId: string): Promise<void>;
-  rotatePasswords(input: {
-    newAdultPassword?: string;
-    kidPasswords?: Record<string, string>;
-  }): Promise<void>;
 
   // Chores
   upsertChore(chore: Omit<Chore, 'id' | 'createdAt'> & { id?: string; createdAt?: number }): Promise<string>;
@@ -125,7 +118,6 @@ export interface RoomDataAdapter {
   // Alerts & Diagnostics
   getDiagnostics(): DiagnosticsInfo;
   syncNow?(): Promise<void>;
-  enableNotifications?(role: Role, kidId?: string): Promise<{ ok: boolean; message: string }>;
 
   // Device Pairing (Firebase Auth parent-approved kid devices)
   subscribeDevices?(
@@ -134,4 +126,10 @@ export interface RoomDataAdapter {
   approvePendingDevice?(uid: string, kidId: string, label: string): Promise<void>;
   rejectPendingDevice?(uid: string): Promise<void>;
   revokeKidDevice?(uid: string): Promise<void>;
+
+  // Co-Parent Access (Firebase Auth owner-approved co-parents)
+  subscribeParents?(onUpdate: (state: ParentAccessState) => void): () => void;
+  approvePendingParent?(uid: string, label: string, email?: string): Promise<void>;
+  rejectPendingParent?(uid: string): Promise<void>;
+  revokeCoParent?(uid: string): Promise<void>;
 }

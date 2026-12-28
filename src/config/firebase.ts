@@ -23,6 +23,8 @@ export const RECAPTCHA_SITE_KEY = '6LfmH0wuAAAAAMycX6kdvMc4OMU4UXMV1kgUERN6';
 /**
  * Optional: Web Push certificate public key (VAPID key) from
  * Firebase Console -> Project Settings -> Cloud Messaging -> Web configuration.
+ * Only needed if you later wire up a backend push sender for background Web Push;
+ * in-app unread badges and live browser notifications work without it.
  */
 export const DEFAULT_FCM_VAPID_KEY = '';
 

@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Copy, Download, Plus, Save, Settings, Smartphone, Trash2, Upload, X } from 'lucide-react';
+import {
+  Copy,
+  Download,
+  Plus,
+  Save,
+  Settings,
+  Smartphone,
+  Trash2,
+  Upload,
+  Users,
+  X
+} from 'lucide-react';
 import {
   ACCENT_PRESETS,
   AVATAR_PRESETS,
@@ -7,12 +18,12 @@ import {
   ROOM_ICON_PRESETS,
   TIMEZONE_PRESETS
 } from '../../data/starterTemplates';
-import { validateUniquePasswords } from '../../engine/crypto';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
 import type {
   ApprovedKidDevice,
   BannerStyle,
   CloudSnapshot,
+  ParentAccessState,
   PendingDevice,
   RoomData
 } from '../../types/dadbucks';
@@ -51,11 +62,6 @@ export function RoomSettingsModal({
   // Add new kid
   const [newKidName, setNewKidName] = useState('');
   const [newKidAvatar, setNewKidAvatar] = useState(AVATAR_PRESETS[2]);
-  const [newKidPassword, setNewKidPassword] = useState('');
-
-  // Password rotation
-  const [newAdultPw, setNewAdultPw] = useState('');
-  const [kidNewPws, setKidNewPws] = useState<Record<string, string>>({});
 
   // Backup JSON
   const [backupJson, setBackupJson] = useState('');
@@ -66,11 +72,27 @@ export function RoomSettingsModal({
   const [approvedDevices, setApprovedDevices] = useState<ApprovedKidDevice[]>([]);
   const [selectedKidForDevice, setSelectedKidForDevice] = useState<Record<string, string>>({});
 
+  // Co-Parent access (Firebase Auth, owner-managed)
+  const [parentAccess, setParentAccess] = useState<ParentAccessState>({
+    ownerUid: null,
+    currentUid: null,
+    isOwner: false,
+    pending: [],
+    approved: []
+  });
+
   useEffect(() => {
     if (!adapter.subscribeDevices) return;
     return adapter.subscribeDevices((pending, approved) => {
       setPendingDevices(pending);
       setApprovedDevices(approved);
+    });
+  }, [adapter]);
+
+  useEffect(() => {
+    if (!adapter.subscribeParents) return;
+    return adapter.subscribeParents((state) => {
+      setParentAccess(state);
     });
   }, [adapter]);
 
@@ -102,48 +124,20 @@ export function RoomSettingsModal({
   };
 
   const handleAddKid = async () => {
-    if (!newKidName.trim() || newKidPassword.length < 4) {
-      showToast('Enter a name and a 4+ character unique password.', 'error');
+    if (!newKidName.trim()) {
+      showToast('Enter a name for the child.', 'error');
       return;
     }
     try {
       await adapter.addKid({
         name: newKidName,
         avatar: newKidAvatar,
-        color: KID_COLOR_PRESETS[data.kidOrder.length % KID_COLOR_PRESETS.length],
-        password: newKidPassword
+        color: KID_COLOR_PRESETS[data.kidOrder.length % KID_COLOR_PRESETS.length]
       });
       setNewKidName('');
-      setNewKidPassword('');
       showToast('Child profile added!');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to add kid', 'error');
-    }
-  };
-
-  const handleRotatePasswords = async () => {
-    const check = validateUniquePasswords(
-      newAdultPw,
-      data.kidOrder.map((id) => ({
-        name: data.kids[id]?.name ?? 'Kid',
-        password: kidNewPws[id] ?? ''
-      })),
-      { allowBlankAdult: true, allowBlankKids: true }
-    );
-    if (!check.valid) {
-      showToast(check.error || 'Invalid passwords', 'error');
-      return;
-    }
-    try {
-      await adapter.rotatePasswords({
-        newAdultPassword: newAdultPw || undefined,
-        kidPasswords: kidNewPws
-      });
-      setNewAdultPw('');
-      setKidNewPws({});
-      showToast('Passwords updated!');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update passwords', 'error');
     }
   };
 
@@ -353,7 +347,7 @@ export function RoomSettingsModal({
           </button>
 
           <hr className="divider" />
-          <div className="font-bold text-sm mb-2">Children &amp; Passwords</div>
+          <div className="font-bold text-sm mb-2">Children</div>
           {data.kidOrder.map((id) => {
             const k = data.kids[id];
             if (!k) return null;
@@ -361,24 +355,7 @@ export function RoomSettingsModal({
               <div key={id} className="list-row">
                 <div className="row-main items-center">
                   <div className="row-icon">{k.avatar}</div>
-                  <div style={{ flex: 1 }}>
-                    <div className="row-title">{k.name}</div>
-                    <input
-                      type="password"
-                      placeholder="New unique password (optional)"
-                      value={kidNewPws[id] ?? ''}
-                      onChange={(e) => setKidNewPws((p) => ({ ...p, [id]: e.target.value }))}
-                      style={{
-                        marginTop: 6,
-                        width: '100%',
-                        padding: '6px 10px',
-                        borderRadius: 8,
-                        border: '1px solid var(--border-strong)',
-                        background: 'var(--bg)',
-                        color: 'var(--text)'
-                      }}
-                    />
-                  </div>
+                  <div className="row-title">{k.name}</div>
                 </div>
                 <button
                   type="button"
@@ -392,38 +369,15 @@ export function RoomSettingsModal({
             );
           })}
 
-          <div className="field mt-2">
-            <label>Rotate Parent Password (leave blank to keep)</label>
-            <input
-              type="password"
-              placeholder="New Parent password"
-              value={newAdultPw}
-              onChange={(e) => setNewAdultPw(e.target.value)}
-            />
-          </div>
-          <button type="button" className="btn btn-sm mb-3" onClick={handleRotatePasswords}>
-            Update Passwords
-          </button>
-
-          <div className="card-subtle">
+          <div className="card-subtle mt-2">
             <div className="font-bold text-xs mb-2">Add Another Child</div>
-            <div className="form-row-2">
-              <div className="field" style={{ marginBottom: 6 }}>
-                <input
-                  type="text"
-                  placeholder="Name"
-                  value={newKidName}
-                  onChange={(e) => setNewKidName(e.target.value)}
-                />
-              </div>
-              <div className="field" style={{ marginBottom: 6 }}>
-                <input
-                  type="password"
-                  placeholder="Unique Password"
-                  value={newKidPassword}
-                  onChange={(e) => setNewKidPassword(e.target.value)}
-                />
-              </div>
+            <div className="field" style={{ marginBottom: 8 }}>
+              <input
+                type="text"
+                placeholder="Child's name"
+                value={newKidName}
+                onChange={(e) => setNewKidName(e.target.value)}
+              />
             </div>
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="picker-row">
@@ -498,6 +452,130 @@ export function RoomSettingsModal({
 
           <hr className="divider" />
           <div className="font-bold text-sm mb-2">
+            <Users size={14} style={{ verticalAlign: 'text-bottom' }} /> Co-Parents
+          </div>
+          {diag.mode === 'demo' ? (
+            <div className="card-subtle text-xs text-muted">
+              Co-parent access is available in live Firebase rooms.
+            </div>
+          ) : (
+            <div className="card-subtle">
+              {parentAccess.isOwner && parentAccess.pending.length > 0 && (
+                <div className="mb-2">
+                  <div className="text-xs font-bold mb-1">Pending co-parent requests</div>
+                  {parentAccess.pending.map((req) => (
+                    <div key={req.uid} className="list-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <div>
+                        <div className="row-title text-sm">{req.label}</div>
+                        <div className="row-meta">
+                          {req.email ? `${req.email} · ` : ''}
+                          Requested {new Date(req.createdAt).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={async () => {
+                            if (!adapter.approvePendingParent) return;
+                            try {
+                              await adapter.approvePendingParent(req.uid, req.label, req.email);
+                              showToast(`Approved ${req.label} as co-parent!`);
+                            } catch (err) {
+                              showToast(
+                                err instanceof Error ? err.message : 'Approval failed',
+                                'error'
+                              );
+                            }
+                          }}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={async () => {
+                            if (!adapter.rejectPendingParent) return;
+                            try {
+                              await adapter.rejectPendingParent(req.uid);
+                              showToast(`Dismissed ${req.label}`);
+                            } catch (err) {
+                              showToast(
+                                err instanceof Error ? err.message : 'Dismiss failed',
+                                'error'
+                              );
+                            }
+                          }}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {parentAccess.approved.length > 0 && (
+                <div className="mb-2">
+                  <div className="text-xs font-bold mb-1">Authorized parents</div>
+                  {parentAccess.approved.map((p) => (
+                    <div key={p.uid} className="list-row">
+                      <div>
+                        <div className="row-title text-sm flex items-center gap-2 flex-wrap">
+                          <span>{p.label}</span>
+                          {p.isOwner && <span className="pill pill-gold">Owner</span>}
+                          {p.uid === parentAccess.currentUid && (
+                            <span className="pill pill-muted">You</span>
+                          )}
+                        </div>
+                        <div className="row-meta">
+                          {p.email ? `${p.email}` : p.isOwner ? 'Room owner' : 'Co-parent'}
+                          {p.approvedAt
+                            ? ` · Added ${new Date(p.approvedAt).toLocaleDateString()}`
+                            : ''}
+                        </div>
+                      </div>
+                      {parentAccess.isOwner && !p.isOwner && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={async () => {
+                            if (!adapter.revokeCoParent) return;
+                            try {
+                              await adapter.revokeCoParent(p.uid);
+                              showToast(`Revoked access for ${p.label}`);
+                            } catch (err) {
+                              showToast(
+                                err instanceof Error ? err.message : 'Revoke failed',
+                                'error'
+                              );
+                            }
+                          }}
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {parentAccess.isOwner ? (
+                <div className="text-xs text-muted">
+                  To invite a co-parent, share Room ID <strong>{roomId}</strong>. Have them sign in
+                  with Google or Email under <strong>Parent Open</strong> and tap{' '}
+                  <strong>Request Co-Parent Access</strong>.
+                </div>
+              ) : (
+                <div className="text-xs text-muted">
+                  Only the room owner can approve or revoke co-parent accounts.
+                </div>
+              )}
+            </div>
+          )}
+
+          <hr className="divider" />
+          <div className="font-bold text-sm mb-2">
             <Smartphone size={14} style={{ verticalAlign: 'text-bottom' }} /> Kid Devices
           </div>
           {diag.mode === 'demo' ? (
@@ -548,8 +626,15 @@ export function RoomSettingsModal({
                                 className="btn btn-sm btn-primary"
                                 onClick={async () => {
                                   if (!kidChoice || !adapter.approvePendingDevice) return;
-                                  await adapter.approvePendingDevice(dev.uid, kidChoice, dev.label);
-                                  showToast(`Approved ${dev.label}!`);
+                                  try {
+                                    await adapter.approvePendingDevice(dev.uid, kidChoice, dev.label);
+                                    showToast(`Approved ${dev.label}!`);
+                                  } catch (err) {
+                                    showToast(
+                                      err instanceof Error ? err.message : 'Approval failed',
+                                      'error'
+                                    );
+                                  }
                                 }}
                               >
                                 Approve
@@ -559,8 +644,15 @@ export function RoomSettingsModal({
                                 className="btn btn-sm"
                                 onClick={async () => {
                                   if (!adapter.rejectPendingDevice) return;
-                                  await adapter.rejectPendingDevice(dev.uid);
-                                  showToast(`Dismissed ${dev.label}`);
+                                  try {
+                                    await adapter.rejectPendingDevice(dev.uid);
+                                    showToast(`Dismissed ${dev.label}`);
+                                  } catch (err) {
+                                    showToast(
+                                      err instanceof Error ? err.message : 'Dismiss failed',
+                                      'error'
+                                    );
+                                  }
                                 }}
                               >
                                 Reject
@@ -591,8 +683,15 @@ export function RoomSettingsModal({
                             className="btn btn-sm"
                             onClick={async () => {
                               if (!adapter.revokeKidDevice) return;
-                              await adapter.revokeKidDevice(dev.uid);
-                              showToast('Device revoked');
+                              try {
+                                await adapter.revokeKidDevice(dev.uid);
+                                showToast('Device revoked');
+                              } catch (err) {
+                                showToast(
+                                  err instanceof Error ? err.message : 'Revoke failed',
+                                  'error'
+                                );
+                              }
                             }}
                           >
                             Revoke

@@ -5,6 +5,8 @@ const {
   mockAuthState,
   mockGet,
   mockSet,
+  mockUpdate,
+  mockRemove,
   mockOnValue,
   mockRef,
   mockCacheRoomData,
@@ -15,6 +17,8 @@ const {
   },
   mockGet: vi.fn(),
   mockSet: vi.fn(),
+  mockUpdate: vi.fn(),
+  mockRemove: vi.fn(),
   mockOnValue: vi.fn(),
   mockRef: vi.fn((_db: unknown, path: string) => ({ path })),
   mockCacheRoomData: vi.fn(async () => {}),
@@ -51,9 +55,9 @@ vi.mock('firebase/database', () => ({
   getDatabase: vi.fn(() => ({ name: 'test-db' })),
   onValue: mockOnValue,
   ref: mockRef,
-  remove: vi.fn(),
+  remove: mockRemove,
   set: mockSet,
-  update: vi.fn()
+  update: mockUpdate
 }));
 
 vi.mock('./offlineStore', () => ({
@@ -72,8 +76,7 @@ const sampleCreateInput: CreateRoomInput = {
   roomIcon: '💵',
   accentColor: '#10b981',
   timeZone: 'America/Chicago',
-  adultPassword: '',
-  kids: [{ name: 'kid0', avatar: '🦊', color: '#10b981', password: '' }],
+  kids: [{ name: 'kid0', avatar: '🦊', color: '#10b981' }],
   includeStarterPack: true
 };
 
@@ -86,6 +89,8 @@ describe('FirebaseRoomAdapter permission handling', () => {
       isAnonymous: false
     };
     mockSet.mockResolvedValue(undefined);
+    mockUpdate.mockResolvedValue(undefined);
+    mockRemove.mockResolvedValue(undefined);
     mockOnValue.mockReturnValue(() => {});
   });
 
@@ -107,6 +112,11 @@ describe('FirebaseRoomAdapter permission handling', () => {
     expect(targetRef).toEqual({ path: 'rooms/TESTO' });
     expect(payload.ownerUid).toBe('parent-uid-1');
     expect(payload.parentUids).toEqual({ 'parent-uid-1': true });
+    expect(payload.parentProfiles['parent-uid-1']).toMatchObject({
+      email: 'parent@example.com',
+      label: 'parent'
+    });
+    expect(payload.auth).toBeUndefined();
     expect(mockCacheRoomData).toHaveBeenCalledWith('TESTO', expect.any(Object));
   });
 
@@ -159,6 +169,265 @@ describe('FirebaseRoomAdapter permission handling', () => {
     expect(mockGet).toHaveBeenCalledWith({ path: 'rooms/TESTO/pendingDevices/kid-uid-1' });
     expect(mockSet).not.toHaveBeenCalled();
     expect(mockOnValue).toHaveBeenCalledTimes(1);
+    unsub();
+  });
+});
+
+describe('FirebaseRoomAdapter co-parent access', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAuthState.currentUser = {
+      uid: 'coparent-uid-2',
+      email: 'mom@example.com',
+      isAnonymous: false
+    };
+    mockSet.mockResolvedValue(undefined);
+    mockUpdate.mockResolvedValue(undefined);
+    mockRemove.mockResolvedValue(undefined);
+    mockOnValue.mockReturnValue(() => {});
+  });
+
+  it('rejects anonymous users requesting co-parent access', async () => {
+    mockAuthState.currentUser = {
+      uid: 'anon-uid',
+      email: null,
+      isAnonymous: true
+    };
+    const adapter = new FirebaseRoomAdapter();
+
+    await expect(
+      adapter.requestCoParentAccess('TESTO', 'Mom', () => {}, () => {})
+    ).rejects.toThrow(/sign in with Google or email/i);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it('submits a pendingParents request and opens the room once parentUids/$uid turns true', async () => {
+    mockGet
+      .mockResolvedValueOnce({ exists: () => false, val: () => null }) // parentUids/coparent-uid-2
+      .mockResolvedValueOnce({ exists: () => false }) // pendingParents/coparent-uid-2
+      .mockResolvedValueOnce({
+        exists: () => true,
+        val: () => ({ settings: { familyName: 'Lanier Family' }, kidOrder: [], kids: {} })
+      }); // openRoomAsParent -> data
+
+    let capturedOnValueCb: ((snap: { exists: () => boolean; val: () => unknown }) => void) | null =
+      null;
+    const mockUnsub = vi.fn();
+    mockOnValue.mockImplementationOnce((_ref, cb) => {
+      capturedOnValueCb = cb;
+      return mockUnsub;
+    });
+
+    const onApproved = vi.fn();
+    const onError = vi.fn();
+    const adapter = new FirebaseRoomAdapter();
+
+    const unsub = await adapter.requestCoParentAccess('TESTO', 'Mom', onApproved, onError);
+
+    expect(mockSet).toHaveBeenCalledWith(
+      { path: 'rooms/TESTO/pendingParents/coparent-uid-2' },
+      expect.objectContaining({
+        email: 'mom@example.com',
+        label: 'Mom',
+        createdAt: expect.any(Number)
+      })
+    );
+    expect(mockOnValue).toHaveBeenCalledWith(
+      { path: 'rooms/TESTO/parentUids/coparent-uid-2' },
+      expect.any(Function),
+      expect.any(Function)
+    );
+
+    // Simulate owner approving the co-parent
+    capturedOnValueCb!({ exists: () => true, val: () => true });
+    await vi.waitFor(() => {
+      expect(onApproved).toHaveBeenCalledWith({
+        mode: 'firebase',
+        roomId: 'TESTO',
+        role: 'parent',
+        ownerEmail: 'mom@example.com'
+      });
+    });
+    expect(mockUnsub).toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    unsub();
+  });
+
+  it('opens immediately without creating pendingParents when already an approved co-parent', async () => {
+    mockGet
+      .mockResolvedValueOnce({ exists: () => true, val: () => true }) // parentUids/coparent-uid-2
+      .mockResolvedValueOnce({
+        exists: () => true,
+        val: () => ({ settings: { familyName: 'Lanier Family' }, kidOrder: [], kids: {} })
+      }); // openRoomAsParent -> data
+
+    const onApproved = vi.fn();
+    const adapter = new FirebaseRoomAdapter();
+    const unsub = await adapter.requestCoParentAccess('TESTO', 'Mom', onApproved, () => {});
+
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(mockOnValue).not.toHaveBeenCalled();
+    expect(onApproved).toHaveBeenCalledWith({
+      mode: 'firebase',
+      roomId: 'TESTO',
+      role: 'parent',
+      ownerEmail: 'mom@example.com'
+    });
+    unsub();
+  });
+
+  it('does not overwrite an existing pendingParents request', async () => {
+    mockGet
+      .mockResolvedValueOnce({ exists: () => false, val: () => null }) // parentUids
+      .mockResolvedValueOnce({ exists: () => true }); // pendingParents already exists
+
+    const adapter = new FirebaseRoomAdapter();
+    const unsub = await adapter.requestCoParentAccess('TESTO', 'Mom', () => {}, () => {});
+
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(mockOnValue).toHaveBeenCalledTimes(1);
+    unsub();
+  });
+
+  it('translates Permission denied on pendingParents write into a helpful message', async () => {
+    mockGet
+      .mockResolvedValueOnce({ exists: () => false, val: () => null })
+      .mockResolvedValueOnce({ exists: () => false });
+    mockSet.mockRejectedValueOnce(new Error('Permission denied'));
+
+    const adapter = new FirebaseRoomAdapter();
+    await expect(
+      adapter.requestCoParentAccess('GHOST', 'Mom', () => {}, () => {})
+    ).rejects.toThrow(/Room "GHOST" was not found or cannot accept co-parent requests/i);
+  });
+
+  it('approves a pending co-parent atomically and handles owner-only Permission denied', async () => {
+    mockAuthState.currentUser = {
+      uid: 'owner-uid-1',
+      email: 'dad@example.com',
+      isAnonymous: false
+    };
+    mockGet.mockRejectedValueOnce(new Error('Permission denied')); // createRoom check
+    const adapter = new FirebaseRoomAdapter();
+    await adapter.createRoom(sampleCreateInput);
+
+    await adapter.approvePendingParent('coparent-uid-2', 'Mom', 'mom@example.com');
+    expect(mockUpdate).toHaveBeenCalledWith(
+      { path: 'rooms/TESTO' },
+      expect.objectContaining({
+        'parentUids/coparent-uid-2': true,
+        'parentProfiles/coparent-uid-2': expect.objectContaining({
+          email: 'mom@example.com',
+          label: 'Mom',
+          approvedAt: expect.any(Number)
+        }),
+        'pendingParents/coparent-uid-2': null
+      })
+    );
+
+    mockUpdate.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+    await expect(
+      adapter.approvePendingParent('coparent-uid-3', 'Other', 'other@example.com')
+    ).rejects.toThrow('Only the room owner can approve co-parent access.');
+  });
+
+  it('rejects a pending co-parent and handles Permission denied', async () => {
+    mockAuthState.currentUser = {
+      uid: 'owner-uid-1',
+      email: 'dad@example.com',
+      isAnonymous: false
+    };
+    mockGet.mockRejectedValueOnce(new Error('Permission denied'));
+    const adapter = new FirebaseRoomAdapter();
+    await adapter.createRoom(sampleCreateInput);
+
+    await adapter.rejectPendingParent('coparent-uid-2');
+    expect(mockRemove).toHaveBeenCalledWith({
+      path: 'rooms/TESTO/pendingParents/coparent-uid-2'
+    });
+
+    mockRemove.mockRejectedValueOnce(new Error('Permission denied'));
+    await expect(adapter.rejectPendingParent('coparent-uid-2')).rejects.toThrow(
+      'Only the room owner can dismiss co-parent requests.'
+    );
+  });
+
+  it('revokes a co-parent, prevents revoking the owner, and translates Permission denied', async () => {
+    mockAuthState.currentUser = {
+      uid: 'owner-uid-1',
+      email: 'dad@example.com',
+      isAnonymous: false
+    };
+    mockGet.mockRejectedValueOnce(new Error('Permission denied'));
+    const adapter = new FirebaseRoomAdapter();
+    await adapter.createRoom(sampleCreateInput);
+
+    await expect(adapter.revokeCoParent('owner-uid-1')).rejects.toThrow(
+      'The room owner cannot be revoked.'
+    );
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    await adapter.revokeCoParent('coparent-uid-2');
+    expect(mockUpdate).toHaveBeenCalledWith(
+      { path: 'rooms/TESTO' },
+      {
+        'parentUids/coparent-uid-2': null,
+        'parentProfiles/coparent-uid-2': null
+      }
+    );
+
+    mockUpdate.mockRejectedValueOnce(new Error('Permission denied'));
+    await expect(adapter.revokeCoParent('coparent-uid-3')).rejects.toThrow(
+      'Only the room owner can revoke co-parent access.'
+    );
+  });
+
+  it('subscribeParents only watches pendingParents for the room owner', async () => {
+    mockAuthState.currentUser = {
+      uid: 'coparent-uid-2',
+      email: 'mom@example.com',
+      isAnonymous: false
+    };
+    mockGet.mockResolvedValueOnce({
+      exists: () => true,
+      val: () => ({ settings: { familyName: 'Lanier Family' }, kidOrder: [], kids: {} })
+    });
+
+    const adapter = new FirebaseRoomAdapter();
+    await adapter.openRoomAsParent('TESTO');
+
+    const watchedPaths: string[] = [];
+    mockOnValue.mockImplementation((targetRef: { path: string }, cb: (snap: unknown) => void) => {
+      watchedPaths.push(targetRef.path);
+      if (targetRef.path.endsWith('/ownerUid')) {
+        cb({ exists: () => true, val: () => 'owner-uid-1' });
+      } else if (targetRef.path.endsWith('/parentUids')) {
+        cb({ val: () => ({ 'owner-uid-1': true, 'coparent-uid-2': true }) });
+      } else if (targetRef.path.endsWith('/parentProfiles')) {
+        cb({
+          val: () => ({
+            'owner-uid-1': { email: 'dad@example.com', label: 'Dad', approvedAt: 100 },
+            'coparent-uid-2': { email: 'mom@example.com', label: 'Mom', approvedAt: 200 }
+          })
+        });
+      }
+      return () => {};
+    });
+
+    const onUpdate = vi.fn();
+    const unsub = adapter.subscribeParents(onUpdate);
+    await vi.waitFor(() => {
+      expect(onUpdate).toHaveBeenCalled();
+    });
+
+    expect(watchedPaths).not.toContain('rooms/TESTO/pendingParents');
+    const latest = onUpdate.mock.calls[onUpdate.mock.calls.length - 1][0];
+    expect(latest.isOwner).toBe(false);
+    expect(latest.pending).toEqual([]);
+    expect(latest.approved.map((p: { uid: string }) => p.uid)).toEqual([
+      'owner-uid-1',
+      'coparent-uid-2'
+    ]);
     unsub();
   });
 });

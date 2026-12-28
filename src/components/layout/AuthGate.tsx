@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, LogOut, Plus, ShieldCheck, Smartphone, Sparkles, Ticket, Trash2 } from 'lucide-react';
+import {
+  CheckCircle2,
+  LogOut,
+  Plus,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Ticket,
+  Trash2,
+  UserPlus
+} from 'lucide-react';
 import { isFirebaseConfigured } from '../../config/firebase';
 import {
   ACCENT_PRESETS,
@@ -22,6 +32,14 @@ interface AuthGateProps {
   onStartDemo: () => void;
   onOpenRoomAsParent: (roomId: string) => Promise<void>;
   onCreateRoom: (input: CreateRoomInput) => Promise<void>;
+  onRequestCoParent: (
+    roomId: string,
+    label: string,
+    onApproved: (session: SessionState) => void,
+    onError: (msg: string) => void
+  ) => Promise<() => void>;
+  onCancelCoParentRequest?: (roomId: string) => Promise<void>;
+  onParentApproved: (session: SessionState) => void;
   onRequestKidDevice: (
     roomId: string,
     label: string,
@@ -41,13 +59,15 @@ interface DraftKid {
   name: string;
   avatar: string;
   color: string;
-  password: string;
 }
 
 export function AuthGate({
   onStartDemo,
   onOpenRoomAsParent,
   onCreateRoom,
+  onRequestCoParent,
+  onCancelCoParentRequest,
+  onParentApproved,
   onRequestKidDevice,
   onKidApproved,
   onWatchParentAuth,
@@ -72,13 +92,19 @@ export function AuthGate({
   const [waitingApproval, setWaitingApproval] = useState(false);
   const unsubPairingRef = useRef<(() => void) | null>(null);
 
+  const [coParentMode, setCoParentMode] = useState(false);
+  const [coParentLabel, setCoParentLabel] = useState('');
+  const [waitingCoParentApproval, setWaitingCoParentApproval] = useState(false);
+  const [suggestCoParent, setSuggestCoParent] = useState(false);
+  const unsubCoParentRef = useRef<(() => void) | null>(null);
+
   const [familyName, setFamilyName] = useState('My Family');
   const [roomIcon, setRoomIcon] = useState('💵');
   const [accentColor, setAccentColor] = useState('#10b981');
   const [timeZone, setTimeZone] = useState(getBrowserTimeZone());
   const [includeStarterPack, setIncludeStarterPack] = useState(true);
   const [kids, setKids] = useState<DraftKid[]>([
-    { key: 'k1', name: '', avatar: AVATAR_PRESETS[0], color: KID_COLOR_PRESETS[0], password: '' }
+    { key: 'k1', name: '', avatar: AVATAR_PRESETS[0], color: KID_COLOR_PRESETS[0] }
   ]);
 
   const [busy, setBusy] = useState(false);
@@ -91,6 +117,7 @@ export function AuthGate({
   useEffect(() => {
     return () => {
       if (unsubPairingRef.current) unsubPairingRef.current();
+      if (unsubCoParentRef.current) unsubCoParentRef.current();
     };
   }, []);
 
@@ -103,8 +130,7 @@ export function AuthGate({
         key: `k_${Date.now()}_${idx}`,
         name: '',
         avatar: AVATAR_PRESETS[idx % AVATAR_PRESETS.length],
-        color: KID_COLOR_PRESETS[idx % KID_COLOR_PRESETS.length],
-        password: ''
+        color: KID_COLOR_PRESETS[idx % KID_COLOR_PRESETS.length]
       }
     ]);
   };
@@ -149,19 +175,64 @@ export function AuthGate({
     }
   };
 
+  const stopCoParentWatch = () => {
+    if (unsubCoParentRef.current) {
+      unsubCoParentRef.current();
+      unsubCoParentRef.current = null;
+    }
+    setWaitingCoParentApproval(false);
+  };
+
   const handleSignOut = async () => {
     setError(null);
+    stopCoParentWatch();
+    setSuggestCoParent(false);
     await onSignOutParent();
     setParentUser(null);
+  };
+
+  const handleCancelCoParent = async () => {
+    stopCoParentWatch();
+    if (onCancelCoParentRequest && sanitizeRoomId(roomId).length >= 3) {
+      await onCancelCoParentRequest(sanitizeRoomId(roomId));
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuggestCoParent(false);
     setBusy(true);
     try {
       if (tab === 'join') {
-        await onOpenRoomAsParent(sanitizeRoomId(roomId));
+        if (coParentMode) {
+          stopCoParentWatch();
+          const defaultLabel = parentUser?.email ? parentUser.email.split('@')[0] : 'Co-Parent';
+          const unsub = await onRequestCoParent(
+            sanitizeRoomId(roomId),
+            coParentLabel.trim() || defaultLabel,
+            (session) => {
+              setWaitingCoParentApproval(false);
+              onParentApproved(session);
+            },
+            (msg) => {
+              setWaitingCoParentApproval(false);
+              setError(msg);
+            }
+          );
+          unsubCoParentRef.current = unsub;
+          setWaitingCoParentApproval(true);
+        } else {
+          try {
+            await onOpenRoomAsParent(sanitizeRoomId(roomId));
+          } catch (openErr) {
+            const msg = openErr instanceof Error ? openErr.message : String(openErr);
+            if (/does not have parent access|does not own/i.test(msg)) {
+              setSuggestCoParent(true);
+            }
+            throw openErr;
+          }
+        }
       } else if (tab === 'kid') {
         if (unsubPairingRef.current) unsubPairingRef.current();
         const unsub = await onRequestKidDevice(
@@ -188,12 +259,10 @@ export function AuthGate({
           roomIcon,
           accentColor,
           timeZone,
-          adultPassword: '',
           kids: kids.map(({ name, avatar, color }) => ({
             name,
             avatar,
-            color,
-            password: ''
+            color
           })),
           includeStarterPack
         });
@@ -246,7 +315,7 @@ export function AuthGate({
               <span className="auth-perk-icon">
                 <ShieldCheck size={16} />
               </span>
-              Separate PIN/password views for each child
+              Verified parent sign-in, co-parents &amp; approved kid devices
             </div>
           </div>
         </section>
@@ -286,6 +355,7 @@ export function AuthGate({
             onClick={() => {
               setTab('join');
               setWaitingApproval(false);
+              setSuggestCoParent(false);
               setError(null);
             }}
           >
@@ -299,6 +369,8 @@ export function AuthGate({
             onClick={() => {
               setTab('create');
               setWaitingApproval(false);
+              stopCoParentWatch();
+              setSuggestCoParent(false);
               setError(null);
             }}
           >
@@ -311,6 +383,8 @@ export function AuthGate({
             className={`seg-tab ${tab === 'kid' ? 'active' : ''}`}
             onClick={() => {
               setTab('kid');
+              stopCoParentWatch();
+              setSuggestCoParent(false);
               setError(null);
             }}
           >
@@ -405,8 +479,75 @@ export function AuthGate({
           </div>
 
           {tab === 'join' ? (
-            <div className="text-xs text-muted mb-3">
-              Opens your family room using your verified parent account.
+            <div className="mb-3">
+              {!coParentMode ? (
+                <>
+                  <div className="text-xs text-muted mb-2">
+                    Opens your family room using your verified parent account.
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => {
+                      setCoParentMode(true);
+                      setSuggestCoParent(false);
+                      setError(null);
+                    }}
+                  >
+                    <UserPlus size={14} aria-hidden="true" /> Joining a partner&apos;s room? Request Co-Parent Access
+                  </button>
+                </>
+              ) : (
+                <div className="card-subtle">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="font-bold text-xs">Co-Parent Access Request</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        stopCoParentWatch();
+                        setCoParentMode(false);
+                        setError(null);
+                      }}
+                    >
+                      Back to Open
+                    </button>
+                  </div>
+                  <div className="field" style={{ marginBottom: 8 }}>
+                    <label htmlFor="coParentLabel">Your Name (shown to room owner)</label>
+                    <input
+                      id="coParentLabel"
+                      type="text"
+                      placeholder="e.g. Mom"
+                      maxLength={60}
+                      value={coParentLabel}
+                      onChange={(e) => setCoParentLabel(e.target.value)}
+                    />
+                  </div>
+                  {waitingCoParentApproval ? (
+                    <div className="hint-box mt-2">
+                      <UserPlus size={14} style={{ verticalAlign: 'text-bottom' }} />{' '}
+                      <strong>Waiting for room owner approval...</strong> Ask the room owner to open{' '}
+                      <strong>Room Settings → Co-Parents</strong> and tap Approve for{' '}
+                      <strong>{coParentLabel.trim() || parentUser?.email || 'your account'}</strong>.
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={handleCancelCoParent}
+                        >
+                          Cancel Request
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-muted">
+                      The room owner approves co-parents once from Room Settings. Once approved, you
+                      will enter the room automatically.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : tab === 'kid' ? (
             <div className="field">
@@ -562,13 +703,34 @@ export function AuthGate({
             </>
           )}
 
-          {error && <div className="err-box">{error}</div>}
+          {error && (
+            <div className="err-box">
+              <div>{error}</div>
+              {suggestCoParent && tab === 'join' && !coParentMode && (
+                <button
+                  type="button"
+                  className="btn btn-sm mt-2"
+                  onClick={() => {
+                    setCoParentMode(true);
+                    setSuggestCoParent(false);
+                    setError(null);
+                  }}
+                >
+                  <UserPlus size={14} aria-hidden="true" /> Request Co-Parent Access instead
+                </button>
+              )}
+            </div>
+          )}
 
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
             {busy
               ? 'Please wait...'
               : tab === 'join'
-                ? 'Open Family Room'
+                ? coParentMode
+                  ? waitingCoParentApproval
+                    ? 'Waiting for Approval...'
+                    : 'Request Co-Parent Access'
+                  : 'Open Family Room'
                 : tab === 'kid'
                   ? waitingApproval
                     ? 'Resend Request'

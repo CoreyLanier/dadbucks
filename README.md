@@ -13,7 +13,11 @@ A mobile-first Progressive Web App (PWA) for managing family chores, deadlines, 
   - Deadlines: **None**, **Soft** (live countdown + `Overdue` badge, still completable), or **Hard** (auto-expires when missed), plus optional **On-Time Bonus (`+DB`)** and **Late Reduction (`−DB`)**.
   - Optional per-chore **Auto-Approve** and Parent direct **"Award Now"**.
 - **Unified Approval Queue:** Chore submissions (Approve, Adjust DB, or Send Back with feedback), Reward Redemptions (DB reserved immediately → Approve & Fulfill or Decline & Auto-Refund), Sibling Transfers, and Parent IOU Requests.
-- **Per-Kid Individual Passwords:** Single Room ID + Password form auto-routes to Parent or the exact matching Kid (PBKDF2 100k iterations, unique passwords enforced across parent & all kids).
+- **Parent Firebase Auth, Co-Parent Access & Parent-Approved Kid Devices:**
+  - **Parents** sign in with **Google** or **Email/Password** via Firebase Auth so room ownership is enforced in Realtime Database rules.
+  - **Co-Parents** sign in with their own Google or Email/Password account, request access to an existing Room ID from **Parent Open**, and are approved or revoked by the room owner (`ownerUid`) in **Room Settings → Co-Parents**.
+  - **Kids** never enter a room password — they submit a pairing request from the **Kid Device** tab (using Firebase Anonymous Auth), and any approved parent pairs the device to the right child profile in **Room Settings → Kid Devices** (and can revoke it anytime).
+- **Persistent Unread Alerts & Browser Notifications:** Unread alert badges persist across page reloads per room and role/child, with live in-app toasts, confetti celebrations, and optional browser notifications (no paid push backend required).
 - **Kid Motivation:** Savings Goals (pin any store reward or create a custom goal), Streaks, 11 unlockable Badges, Confetti celebrations, and Family Leaderboard (chore counts & streaks by default; balances hidden unless enabled in Room Settings).
 - **Dark / Light Theme + Custom Room Accent Color + Offline PWA + Cloud Snapshots & JSON Backup/Restore.**
 - **Built-in Interactive Demo Mode:** Click **Try Interactive Demo** on the sign-in screen to test Parent and Kid views immediately with zero Firebase setup.
@@ -43,10 +47,17 @@ npm run build
 
 1. Create a new project at [console.firebase.google.com](https://console.firebase.google.com/).
 2. Add a **Web App** under **Project Settings → General → Your apps** and copy the `firebaseConfig` object.
-3. Paste your config into [src/config/firebase.ts](src/config/firebase.ts) (optionally add `RECAPTCHA_SITE_KEY` for App Check and `DEFAULT_FCM_VAPID_KEY` for Web Push).
-4. **Enable Anonymous Auth:** Firebase Console → **Authentication → Sign-in method → Anonymous → Enable**.
-5. **Create Realtime Database** and publish the hardened security rules from [database.rules.json](database.rules.json).
-6. *(Optional)* Configure **App Check** (reCAPTCHA Enterprise) for your `*.github.io` domain.
+3. Paste your config into [src/config/firebase.ts](src/config/firebase.ts):
+   - *(Optional)* Add `RECAPTCHA_SITE_KEY` for Firebase App Check.
+   - *(Optional)* Leave `DEFAULT_FCM_VAPID_KEY` blank unless you later add a backend push sender for background Web Push; in-app unread badges and live browser notifications work out of the box.
+4. **Enable Authentication Sign-in Methods** (Firebase Console → **Authentication → Sign-in method**):
+   - **Google** — for Parent & Co-Parent sign-in.
+   - **Email/Password** — for Parent & Co-Parent sign-in.
+   - **Anonymous** — for Parent-Approved Kid Device pairing.
+5. **Add Authorized Domains** (Firebase Console → **Authentication → Settings → Authorized domains**):
+   - Ensure `localhost` (for local dev) and your GitHub Pages domain (e.g. `<your-username>.github.io`) are listed so Google sign-in popups work.
+6. **Create Realtime Database** and publish the least-privilege security rules from [database.rules.json](database.rules.json) (supports room creation, owner-managed co-parent approval/revocation, and parent-approved kid device scoping).
+7. *(Optional)* Configure **App Check** (reCAPTCHA Enterprise) for your `*.github.io` domain.
 
 ---
 
@@ -67,17 +78,16 @@ src/
   engine/                     # Pure, unit-tested domain logic
     balances.ts               # Derived ledger, held DB, cooldown/stock checks
     chores.ts                 # Time-zone periods, bounty IDs, deadline math
-    crypto.ts                 # PBKDF2 hashing & password uniqueness validation
     gamification.ts           # Streaks, badges, leaderboard
     normalize.ts              # RTDB undefined stripping & room normalization
   services/
     dataAdapter.ts            # RoomDataAdapter interface
-    firebaseAdapter.ts        # Firebase v11 RTDB + Auth + Offline Queue
+    firebaseAdapter.ts        # Firebase v11 RTDB + Auth + Co-Parent & Kid Pairing + Offline Queue
     localDemoAdapter.ts       # localStorage demo family adapter
-    offlineStore.ts           # IndexedDB cache & mutation queue
+    offlineStore.ts           # IndexedDB cache, mutation queue, session & unread alert persistence
   components/
     layout/                   # AuthGate & AppShell
-    parent/                   # Dashboard, Chores, Rewards, Settings
+    parent/                   # Dashboard, Chores, Rewards, Settings (Co-Parents & Kid Devices)
     kid/                      # Wallet, Chores, Rewards Store
     shared/                   # Ledger, Leaderboard, Notifications
 ```

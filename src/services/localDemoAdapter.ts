@@ -10,11 +10,6 @@ import {
   getChorePeriodKey,
   getRoomDateKey
 } from '../engine/chores';
-import {
-  createPasswordRecord,
-  validateUniquePasswords,
-  verifyPassword
-} from '../engine/crypto';
 import { computeUpdatedStreak, evaluateNewBadges } from '../engine/gamification';
 import {
   defaultSettings,
@@ -231,15 +226,6 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
 
   return {
     updatedAt: nowMs,
-    auth: {
-      adultSalt: 'demo',
-      adultHash: 'demo-parent',
-      adultKdf: 'pbkdf2',
-      kids: {
-        maya: { salt: 'demo', hash: 'demo-maya', kdf: 'pbkdf2' },
-        leo: { salt: 'demo', hash: 'demo-leo', kdf: 'pbkdf2' }
-      }
-    },
     data,
     snapshots: { [snap.id]: snap },
     alerts: {
@@ -345,20 +331,21 @@ export class LocalDemoAdapter implements RoomDataAdapter {
   }
 
   async createRoom(input: CreateRoomInput): Promise<SessionState> {
-    const check = validateUniquePasswords(
-      input.adultPassword,
-      input.kids.map((k) => ({ name: k.name, password: k.password }))
-    );
-    if (!check.valid) throw new Error(check.error);
-    const adultRec = await createPasswordRecord(input.adultPassword);
-    const kidAuth: RoomDocument['auth']['kids'] = {};
+    if (input.kids.length === 0) throw new Error('Add at least one child profile.');
     const kids: RoomData['kids'] = {};
     const kidOrder: string[] = [];
     for (const k of input.kids) {
       const id = generateId('kid');
       kidOrder.push(id);
-      kids[id] = { id, name: k.name.trim(), avatar: k.avatar, color: k.color, streakCurrent: 0, streakBest: 0, badges: {} };
-      kidAuth[id] = await createPasswordRecord(k.password);
+      kids[id] = {
+        id,
+        name: k.name.trim(),
+        avatar: k.avatar,
+        color: k.color,
+        streakCurrent: 0,
+        streakBest: 0,
+        badges: {}
+      };
     }
     const data = normalizeRoomData({
       settings: defaultSettings({
@@ -372,33 +359,12 @@ export class LocalDemoAdapter implements RoomDataAdapter {
     });
     this.persist({
       updatedAt: Date.now(),
-      auth: { adultSalt: adultRec.salt, adultHash: adultRec.hash, adultKdf: 'pbkdf2', kids: kidAuth },
       data,
       snapshots: {},
       alerts: {}
     });
     this.emit();
     return { mode: 'demo', roomId: sanitizeRoomId(input.roomId) || DEMO_ROOM_ID, role: 'parent' };
-  }
-
-  async joinRoom(roomId: string, password: string): Promise<SessionState> {
-    if (sanitizeRoomId(roomId) === DEMO_ROOM_ID) {
-      return { mode: 'demo', roomId: DEMO_ROOM_ID, role: 'parent' };
-    }
-    if (
-      await verifyPassword(password, {
-        salt: this.doc.auth.adultSalt,
-        hash: this.doc.auth.adultHash
-      })
-    ) {
-      return { mode: 'demo', roomId: sanitizeRoomId(roomId), role: 'parent' };
-    }
-    for (const [kidId, rec] of Object.entries(this.doc.auth.kids)) {
-      if (await verifyPassword(password, rec)) {
-        return { mode: 'demo', roomId: sanitizeRoomId(roomId), role: 'kid', kidId };
-      }
-    }
-    throw new Error('Incorrect password.');
   }
 
   async lockRoom(): Promise<void> {
@@ -427,10 +393,8 @@ export class LocalDemoAdapter implements RoomDataAdapter {
     });
   }
 
-  async addKid(input: { name: string; avatar: string; color: string; password: string }): Promise<string> {
+  async addKid(input: { name: string; avatar: string; color: string }): Promise<string> {
     const id = generateId('kid');
-    const rec = await createPasswordRecord(input.password);
-    this.doc.auth.kids[id] = rec;
     this.commit((data) => {
       data.kids[id] = {
         id,
@@ -460,30 +424,10 @@ export class LocalDemoAdapter implements RoomDataAdapter {
   }
 
   async removeKid(kidId: string): Promise<void> {
-    delete this.doc.auth.kids[kidId];
     this.commit((data) => {
       delete data.kids[kidId];
       data.kidOrder = data.kidOrder.filter((id) => id !== kidId);
     });
-  }
-
-  async rotatePasswords(input: {
-    newAdultPassword?: string;
-    kidPasswords?: Record<string, string>;
-  }): Promise<void> {
-    if (input.newAdultPassword) {
-      const rec = await createPasswordRecord(input.newAdultPassword);
-      this.doc.auth.adultSalt = rec.salt;
-      this.doc.auth.adultHash = rec.hash;
-      this.doc.auth.adultKdf = 'pbkdf2';
-    }
-    if (input.kidPasswords) {
-      for (const [kidId, pw] of Object.entries(input.kidPasswords)) {
-        if (!pw) continue;
-        this.doc.auth.kids[kidId] = await createPasswordRecord(pw);
-      }
-    }
-    this.persist({ ...this.doc, updatedAt: Date.now() });
   }
 
   async upsertChore(

@@ -130,3 +130,48 @@ export function loadSession(): SessionState | null {
     return null;
   }
 }
+
+const ALERTS_READ_PREFIX = 'dadbucks_alerts_read_v1';
+
+export function getAlertReadKey(session: Pick<SessionState, 'mode' | 'roomId' | 'role' | 'kidId'>): string {
+  const scope = session.role === 'kid' ? `kid:${session.kidId ?? 'default'}` : 'parent';
+  return `${ALERTS_READ_PREFIX}:${session.mode}:${session.roomId}:${scope}`;
+}
+
+export function saveLastReadAlertsAt(
+  session: Pick<SessionState, 'mode' | 'roomId' | 'role' | 'kidId'>,
+  timestampMs: number
+): void {
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return;
+  try {
+    localStorage.setItem(getAlertReadKey(session), String(Math.floor(timestampMs)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Loads the persisted last-read alert timestamp for this room + role/kid.
+ * On first load for a scope, initializes and persists `nowMs` so old room
+ * history does not flood as unread, while any subsequent alerts survive reloads.
+ */
+export function loadLastReadAlertsAt(
+  session: Pick<SessionState, 'mode' | 'roomId' | 'role' | 'kidId'>,
+  nowMs = Date.now()
+): number {
+  const key = getAlertReadKey(session);
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return parsed;
+      }
+    }
+    const initial = Math.floor(nowMs);
+    localStorage.setItem(key, String(initial));
+    return initial;
+  } catch {
+    return Math.floor(nowMs);
+  }
+}
