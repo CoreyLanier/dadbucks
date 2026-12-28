@@ -1,4 +1,4 @@
-import type { BadgeId, Chore, RewardCategory, RewardItem } from '../types/dadbucks';
+import type { BadgeId, Chore, CustomGoal, RewardCategory, RewardItem } from '../types/dadbucks';
 
 export const AVATAR_PRESETS = [
   '🦊',
@@ -97,51 +97,51 @@ export interface RewardCategoryMeta {
 }
 
 /**
- * Ordered deliberately so experiential & privilege rewards appear first,
- * and Cash Out is placed neutrally at the bottom.
+ * Ordered deliberately so subsidized family outings, treats, and privileges appear first,
+ * taxed solo screen time stays lower, and Cash Out sits neutrally at the bottom.
  */
 export const REWARD_CATEGORIES: RewardCategoryMeta[] = [
-  {
-    id: 'privileges',
-    label: 'Privileges & Perks',
-    shortLabel: 'Privileges',
-    icon: '🎟️',
-    description: 'Fun choices, passes, and special privileges'
-  },
-  {
-    id: 'screen_time',
-    label: 'Screen Time & Gaming',
-    shortLabel: 'Screen Time',
-    icon: '🎮',
-    description: 'Extra gaming, movie picks, or device time'
-  },
   {
     id: 'outings',
     label: 'Outings & Experiences',
     shortLabel: 'Outings',
     icon: '🎉',
-    description: 'Special trips and quality time adventures'
+    description: 'Subsidized family trips and 1-on-1 quality time adventures'
   },
   {
     id: 'treats',
     label: 'Treats & Dinner Picks',
     shortLabel: 'Treats',
     icon: '🍦',
-    description: 'Favorite desserts, snacks, and menu picks'
+    description: 'Favorite desserts, treat runs, and Friday dinner picks'
+  },
+  {
+    id: 'privileges',
+    label: 'Privileges & Co-Op Perks',
+    shortLabel: 'Privileges',
+    icon: '🎟️',
+    description: 'Family picks, co-op gaming, passes, and special privileges'
   },
   {
     id: 'other',
-    label: 'Other Rewards',
+    label: 'Other & Named Goals',
     shortLabel: 'Other',
     icon: '🎁',
-    description: 'Custom family rewards'
+    description: 'Custom family rewards and parent-approved Named Big Goals'
+  },
+  {
+    id: 'screen_time',
+    label: 'Solo Screen Time (Taxed)',
+    shortLabel: 'Screen Time',
+    icon: '📱',
+    description: 'Extra solo gaming or device time (co-op & family time cost less!)'
   },
   {
     id: 'cash_out',
-    label: 'Cash Out (Low Value Rate)',
+    label: 'Cash Out (20 DB/$1 Floor)',
     shortLabel: 'Cash Out',
     icon: '💵',
-    description: 'Curated rewards give way more value per Dadbuck!',
+    description: 'Family activities & Named Big Goals give 2x–7x more value per Dadbuck!',
     isCashOut: true
   }
 ];
@@ -167,39 +167,30 @@ export const BADGE_CATALOG: BadgeMeta[] = [
   { id: 'generous_sibling', icon: '💛', name: 'Team Player', hint: 'Send Dadbucks to a sibling' }
 ];
 
-export const STARTER_CHORES: Array<Omit<Chore, 'id' | 'createdAt' | 'archived' | 'assignedKidIds'>> = [
+export type StarterChoreTemplate = Omit<
+  Chore,
+  'id' | 'createdAt' | 'archived' | 'assignedKidIds'
+> & {
+  /**
+   * Optional kid index used when seeding 'specific' chores in a new room
+   * (0 = first/older kid e.g. age 11-12, 1 = second/younger kid e.g. age 6-7).
+   */
+  starterKidSlot?: number;
+};
+
+/**
+ * Balanced family starter catalog calibrated to docs/ECONOMY_ANCHOR_PROMPT.md
+ * (50-70 DB/wk target, 85 DB ceiling, <=30 DB/wk habits, effort-for-age parity).
+ * All chores launch with autoApprove: false and latePenaltyDb: 0.
+ */
+export const STARTER_CHORES: StarterChoreTemplate[] = [
+  // --- Shared Daily Habits (24 DB/week per kid) ---
   {
-    title: 'Make Your Bed',
-    description: 'Smooth sheets, pillows neat, nothing on the floor.',
+    title: 'Morning Launch',
+    description: 'Make bed, get dressed, brush teeth, and put pajamas away.',
     icon: '🛏️',
-    valueDb: 2,
+    valueDb: 1,
     assignmentType: 'everyone',
-    scheduleType: 'daily',
-    deadlineMode: 'soft',
-    dueTime: '09:00',
-    onTimeBonusDb: 1,
-    latePenaltyDb: 0,
-    autoApprove: false
-  },
-  {
-    title: 'Feed the Pet',
-    description: 'Scoop kibble and refill fresh water bowl.',
-    icon: '🐕',
-    valueDb: 2,
-    assignmentType: 'bounty',
-    scheduleType: 'daily',
-    deadlineMode: 'soft',
-    dueTime: '18:30',
-    onTimeBonusDb: 0,
-    latePenaltyDb: 0,
-    autoApprove: true
-  },
-  {
-    title: 'Empty the Dishwasher',
-    description: 'Put all clean dishes and utensils away neatly.',
-    icon: '🍽️',
-    valueDb: 5,
-    assignmentType: 'bounty',
     scheduleType: 'daily',
     deadlineMode: 'none',
     onTimeBonusDb: 0,
@@ -207,117 +198,394 @@ export const STARTER_CHORES: Array<Omit<Chore, 'id' | 'createdAt' | 'archived' |
     autoApprove: false
   },
   {
-    title: 'Homework Before Dinner',
-    description: 'Complete daily reading and school assignments.',
-    icon: '📚',
-    valueDb: 4,
+    title: 'Bedtime Reset',
+    description: 'Brush teeth, dirty clothes in hamper, shoes in entryway, and 5-min floor tidy.',
+    icon: '🪥',
+    valueDb: 1,
     assignmentType: 'everyone',
-    scheduleType: 'custom_days',
-    daysOfWeek: [1, 2, 3, 4, 5],
-    deadlineMode: 'soft',
-    dueTime: '18:00',
-    onTimeBonusDb: 1,
-    latePenaltyDb: 1,
-    autoApprove: false
-  },
-  {
-    title: 'Deep Clean Bedroom',
-    description: 'Laundry in hamper, desk clear, floor vacuumed.',
-    icon: '🧹',
-    valueDb: 10,
-    assignmentType: 'everyone',
-    scheduleType: 'weekly',
-    deadlineMode: 'hard',
-    dueTime: '18:00',
-    onTimeBonusDb: 2,
+    scheduleType: 'daily',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
     latePenaltyDb: 0,
     autoApprove: false
   },
   {
-    title: 'Take Out Trash & Recycling',
-    description: 'Bags tied and bins rolled out to the curb.',
+    title: 'School Unpack & Reading/Homework',
+    description: 'Unpack backpack/lunchbox and finish homework or 15-20 min reading.',
+    icon: '📚',
+    valueDb: 2,
+    assignmentType: 'everyone',
+    scheduleType: 'custom_days',
+    daysOfWeek: [1, 2, 3, 4, 5],
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+
+  // --- Older Kid Core Chores (age 11 -> 12: 42 DB base / 46 DB max) ---
+  {
+    title: 'Dishwasher & Kitchen Counters',
+    description: 'Load/unload dishwasher and wipe kitchen counters clean (Sun, Mon, Wed, Fri).',
+    icon: '🍽️',
+    valueDb: 5,
+    assignmentType: 'specific',
+    starterKidSlot: 0,
+    scheduleType: 'custom_days',
+    daysOfWeek: [0, 1, 3, 5],
+    deadlineMode: 'soft',
+    dueTime: '20:30',
+    onTimeBonusDb: 1,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Pet Care (Walk / Litter / Yard)',
+    description: 'Walk pet, scoop litter/cage, or do yard cleanup (Tue, Thu, Sat).',
+    icon: '🐾',
+    valueDb: 3,
+    assignmentType: 'specific',
+    starterKidSlot: 0,
+    scheduleType: 'custom_days',
+    daysOfWeek: [2, 4, 6],
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Trash & Recycling Patrol',
+    description: 'Empty indoor bins, tie bags, and haul trash & recycling outside.',
     icon: '🗑️',
+    valueDb: 5,
+    assignmentType: 'specific',
+    starterKidSlot: 0,
+    scheduleType: 'weekly',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Own Laundry, Room Vacuum & Sink',
+    description: 'Wash, fold, and put away own clothes, vacuum bedroom, and wipe bathroom sink.',
+    icon: '🧺',
+    valueDb: 8,
+    assignmentType: 'specific',
+    starterKidSlot: 0,
+    scheduleType: 'weekly',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+
+  // --- Younger Kid Core Chores (age 6 -> 7: 41 DB base / 46 DB max) ---
+  {
+    title: 'Feed & Water Pets',
+    description: 'Scoop pet food and refresh the water bowl each day.',
+    icon: '🥣',
+    valueDb: 2,
+    assignmentType: 'specific',
+    starterKidSlot: 1,
+    scheduleType: 'daily',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Dinner Table Helper',
+    description: 'Set napkins/utensils before dinner OR clear plates and wipe placemats after (Mon-Fri).',
+    icon: '🍴',
+    valueDb: 3,
+    assignmentType: 'specific',
+    starterKidSlot: 1,
+    scheduleType: 'custom_days',
+    daysOfWeek: [1, 2, 3, 4, 5],
+    deadlineMode: 'soft',
+    dueTime: '19:30',
+    onTimeBonusDb: 1,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Put Away Folded Laundry',
+    description: 'Match socks and put away own folded clothes neatly into drawers/closet.',
+    icon: '👕',
+    valueDb: 5,
+    assignmentType: 'specific',
+    starterKidSlot: 1,
+    scheduleType: 'weekly',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Weekend Bedroom & Toy Reset',
+    description: 'Sort toys & books into bins, clear floor, dust low shelves, and help strip sheets.',
+    icon: '🧸',
+    valueDb: 7,
+    assignmentType: 'specific',
+    starterKidSlot: 1,
+    scheduleType: 'weekly',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+
+  // --- Optional "Up for Grabs" Bounties ---
+  {
+    title: 'Unload & Put Away Groceries',
+    description: 'Carry in bags and put groceries away neatly in the pantry and fridge.',
+    icon: '🛒',
+    valueDb: 4,
+    assignmentType: 'bounty',
+    scheduleType: 'weekly',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Sous-Chef Dinner Helper',
+    description: 'Wash produce, stir, measure, or help prep dinner with a parent (~15-20 min).',
+    icon: '🍳',
     valueDb: 6,
     assignmentType: 'bounty',
     scheduleType: 'weekly',
-    deadlineMode: 'soft',
-    dueTime: '20:00',
+    deadlineMode: 'none',
     onTimeBonusDb: 0,
-    latePenaltyDb: 1,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Vacuum or Sweep Common Areas',
+    description: 'Vacuum or sweep the living room, hallway, and entryway (~15-20 min).',
+    icon: '🧹',
+    valueDb: 7,
+    assignmentType: 'bounty',
+    scheduleType: 'weekly',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Yard & Outdoor Helper',
+    description: 'Water plants, pull weeds, rake leaves, or sweep the porch (~30 min).',
+    icon: '🌿',
+    valueDb: 9,
+    assignmentType: 'bounty',
+    scheduleType: 'weekly',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Vacuum & Tidy Family Car',
+    description: 'Clear trash, shake floor mats, and vacuum seats and floors (~30-40 min).',
+    icon: '🚗',
+    valueDb: 10,
+    assignmentType: 'bounty',
+    scheduleType: 'weekly',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
+    autoApprove: false
+  },
+  {
+    title: 'Major Project: Wash Car or Organize Garage',
+    description: '60+ min special weekend project: wash & dry the car or organize a garage/closet zone.',
+    icon: '✨',
+    valueDb: 18,
+    assignmentType: 'bounty',
+    scheduleType: 'once',
+    deadlineMode: 'none',
+    onTimeBonusDb: 0,
+    latePenaltyDb: 0,
     autoApprove: false
   }
 ];
 
+/**
+ * Predetermined reward store favoring Tier 1 Family Activities & Quality Time,
+ * fair Tier 2 privileges, taxed Tier 3 solo screen time, and Tier 4 raw cash floor (20 DB/$1).
+ */
 export const STARTER_REWARDS: Array<Omit<RewardItem, 'id' | 'createdAt' | 'active'>> = [
+  // --- Tier 1: Hero Family Activities & Quality Time (Subsidized, featured: true) ---
   {
-    title: '30 Min Extra Screen Time',
-    description: 'Gaming, tablet, or YouTube after homework is done.',
-    icon: '🎮',
+    title: 'Sibling Co-Op Gaming (30 Min)',
+    description: '30 min true co-op or split-screen gaming with your sibling (good sportsmanship required!).',
+    icon: '🤝',
     costDb: 10,
-    category: 'screen_time',
+    category: 'privileges',
     featured: true,
-    cooldownDays: 1
+    cooldownDays: 4
   },
   {
-    title: 'Pick Family Movie Night',
-    description: 'You control the remote and pick the popcorn snack!',
+    title: 'Pick Family Movie or Board Game Night',
+    description: 'You choose the family movie (with popcorn!) or board game for family night.',
     icon: '🎬',
-    costDb: 15,
-    category: 'screen_time',
+    costDb: 14,
+    category: 'privileges',
     featured: true,
-    cooldownDays: 5
+    cooldownDays: 7
   },
   {
-    title: 'Skip One Small Chore Pass',
-    description: 'Trade this pass for a break from any daily chore worth up to 4 DB.',
-    icon: '🎟️',
+    title: 'Co-Op Gaming with Parent (30-45 Min)',
+    description: '30-45 min playing a co-op or multiplayer game together with Mom or Dad.',
+    icon: '🎮',
     costDb: 15,
     category: 'privileges',
     featured: true,
-    cooldownDays: 3
+    cooldownDays: 4
   },
   {
-    title: 'Stay Up 30 Min Late',
-    description: 'Weekend bonus bedtime extension.',
-    icon: '🌙',
-    costDb: 20,
-    category: 'privileges',
-    featured: true,
-    cooldownDays: 6
-  },
-  {
-    title: 'Pick Friday Dinner',
-    description: 'Choose takeout or the home-cooked meal for the whole family.',
-    icon: '🍕',
-    costDb: 25,
+    title: 'Bake or Cook a Treat Together',
+    description: 'Pick a dessert or fun recipe (~$10-$15 ingredients) and make it together.',
+    icon: '🍪',
+    costDb: 18,
     category: 'treats',
     featured: true,
     cooldownDays: 7
   },
   {
-    title: 'Ice Cream Trip with Dad',
-    description: 'One-on-one outing to your favorite scoop shop.',
+    title: 'Backyard or Living-Room Campout',
+    description: "Pitch a tent or build a mega fort with s'mores, flashlights, and stories.",
+    icon: '⛺',
+    costDb: 25,
+    category: 'outings',
+    featured: true,
+    cooldownDays: 14
+  },
+  {
+    title: 'Ice Cream, Boba, or Donut Run',
+    description: 'Special treat run together with a parent (~$20-$25 total).',
     icon: '🍦',
     costDb: 30,
-    category: 'outings',
-    featured: true
+    category: 'treats',
+    featured: true,
+    cooldownDays: 7
   },
   {
-    title: 'Board Game Champion Night',
-    description: 'Pick two games everyone has to play with zero complaints.',
-    icon: '🎲',
+    title: 'Pick Friday Family Dinner',
+    description: "You pick Friday's takeout spot or favorite home-cooked dinner (~$25-$35).",
+    icon: '🍕',
+    costDb: 35,
+    category: 'treats',
+    featured: true,
+    cooldownDays: 7
+  },
+  {
+    title: 'Active Local Outing',
+    description: 'Family trip (~$60-$80) to bowling, mini-golf, skating, arcade, or trampoline park.',
+    icon: '🎳',
+    costDb: 85,
+    category: 'outings',
+    featured: true,
+    cooldownDays: 21
+  },
+  {
+    title: 'Nature & Discovery Outing',
+    description: 'Big family trip (~$70-$100) to the zoo, aquarium, museum, or hike/bike + picnic.',
+    icon: '🦁',
+    costDb: 95,
+    category: 'outings',
+    featured: true,
+    cooldownDays: 30
+  },
+  {
+    title: '1-on-1 Parent-Kid Adventure Date',
+    description: 'Plan a dedicated half-day 1-on-1 outing with Mom or Dad (~$60-$80 lunch + activity).',
+    icon: '🗺️',
+    costDb: 100,
+    category: 'outings',
+    featured: true,
+    cooldownDays: 30
+  },
+
+  // --- Tier 2: Standard Privileges ---
+  {
+    title: 'Car DJ Pass (3 Rides)',
+    description: 'Control the music or audiobook playlist for the next 3 family car rides.',
+    icon: '🎵',
     costDb: 12,
     category: 'privileges',
-    featured: false
+    featured: false,
+    cooldownDays: 5
   },
   {
-    title: 'Cash Out ($5)',
-    description: 'Real cash trades at a steep rate — curated rewards are a much better deal!',
+    title: 'Stay Up 30 Min Late',
+    description: 'Stay up 30 extra minutes on a weekend or non-school night.',
+    icon: '🌙',
+    costDb: 18,
+    category: 'privileges',
+    featured: true,
+    cooldownDays: 5
+  },
+  {
+    title: 'Skip 1 Small Chore Pass',
+    description: 'Skip any single small chore worth <= 4 DB (excludes daily hygiene habits).',
+    icon: '🎟️',
+    costDb: 20,
+    category: 'privileges',
+    featured: false,
+    cooldownDays: 7
+  },
+  {
+    title: 'Friend Hangout or Sleepover',
+    description: 'Host a friend for an afternoon hangout or weekend sleepover (parent-approved date).',
+    icon: '🏡',
+    costDb: 45,
+    category: 'privileges',
+    featured: true,
+    cooldownDays: 14
+  },
+
+  // --- Tier 3: Solo Screen Time (Taxed 1.5x-2x vs. Co-Op, Unfeatured, Cooldown Required) ---
+  {
+    title: '30 Min Extra Solo Screen Time',
+    description: '30 min solo gaming, tablet, or TV after daily habits are done (taxed vs. Co-Op).',
+    icon: '📱',
+    costDb: 24,
+    category: 'screen_time',
+    featured: false,
+    cooldownDays: 3
+  },
+
+  // --- Tier 4: Raw Cash Out (Strictly 20 DB/$1, Unfeatured, Bottom of Store) ---
+  {
+    title: 'Cash Out $5',
+    description: 'Raw cash at standard 20 DB/$1 rate. Pin a Named Big Goal for up to 2x better value!',
     icon: '💵',
     costDb: 100,
     category: 'cash_out',
-    featured: false
+    featured: false,
+    cooldownDays: 7
+  },
+  {
+    title: 'Cash Out $10',
+    description: 'Raw cash at standard 20 DB/$1 rate (no bulk discount on raw cash).',
+    icon: '💵',
+    costDb: 200,
+    category: 'cash_out',
+    featured: false,
+    cooldownDays: 14
   }
+];
+
+/**
+ * Sample Named Big Goals (The Compromise: $20-$49 at 12 DB/$1, $50+ at 10 DB/$1).
+ */
+export const STARTER_CUSTOM_GOALS: CustomGoal[] = [
+  { title: 'LEGO Set ($25)', icon: '🧱', targetDb: 300 },
+  { title: 'Room Decor or Art Kit ($35)', icon: '🎨', targetDb: 420 },
+  { title: 'Video Game or Scooter ($50)', icon: '🛴', targetDb: 500 },
+  { title: 'Wireless Headphones or Event Ticket ($65)', icon: '🎧', targetDb: 650 }
 ];
 
 export const KID_COLOR_PRESETS = ['#10b981', '#38bdf8', '#f59e0b', '#a78bfa', '#f43f5e', '#14b8a6'];

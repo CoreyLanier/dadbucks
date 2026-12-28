@@ -336,12 +336,17 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     if (input.includeStarterPack) {
       STARTER_CHORES.forEach((tpl, idx) => {
         const id = `chore_${idx + 1}`;
+        const { starterKidSlot, ...choreFields } = tpl;
+        const targetKidId =
+          choreFields.assignmentType === 'specific'
+            ? kidOrder[starterKidSlot ?? 0] ?? kidOrder[0]
+            : undefined;
         chores[id] = {
-          ...tpl,
+          ...choreFields,
           id,
-          assignedKidIds: tpl.assignmentType === 'specific' ? [kidOrder[0]] : [],
+          assignedKidIds: targetKidId ? [targetKidId] : [],
           archived: false,
-          createdAt: nowMs - (10 - idx) * 1000
+          createdAt: nowMs - (STARTER_CHORES.length - idx) * 1000
         };
       });
       STARTER_REWARDS.forEach((tpl, idx) => {
@@ -350,7 +355,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
           ...tpl,
           id,
           active: true,
-          createdAt: nowMs - (10 - idx) * 1000
+          createdAt: nowMs - (STARTER_REWARDS.length - idx) * 1000
         };
       });
     }

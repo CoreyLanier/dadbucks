@@ -34,9 +34,10 @@ describe('LocalDemoAdapter end-to-end flows', () => {
 
   it('auto-approves autoApprove chores immediately', async () => {
     const adapter = new LocalDemoAdapter({ persistToStorage: false });
+    const existing = adapter.getDocSnapshot().data.chores.chore_2;
+    await adapter.upsertChore({ ...existing, autoApprove: true, valueDb: 2 });
     const beforeBal = computeKidBalances(adapter.getDocSnapshot().data, 'maya');
-    // chore_2 is Feed the Pet (autoApprove: true, 2 DB)
-    const res = await adapter.submitChore('chore_2', 'maya', 'Water refilled too');
+    const res = await adapter.submitChore('chore_2', 'maya', 'All set before bedtime');
     expect(res.autoApproved).toBe(true);
     expect(res.awardedDb).toBe(2);
     const afterBal = computeKidBalances(adapter.getDocSnapshot().data, 'maya');

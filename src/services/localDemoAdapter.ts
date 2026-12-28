@@ -55,17 +55,23 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
   const today = getRoomDateKey(nowMs, tz);
   const dayMs = 86_400_000;
 
+  const demoKidOrder = ['maya', 'leo'];
   const chores: Record<string, Chore> = {};
   const choreIds: string[] = [];
   STARTER_CHORES.forEach((tpl, idx) => {
     const id = `chore_${idx + 1}`;
     choreIds.push(id);
+    const { starterKidSlot, ...choreFields } = tpl;
+    const targetKidId =
+      choreFields.assignmentType === 'specific'
+        ? demoKidOrder[starterKidSlot ?? 0] ?? demoKidOrder[0]
+        : undefined;
     chores[id] = {
-      ...tpl,
+      ...choreFields,
       id,
-      assignedKidIds: tpl.assignmentType === 'specific' ? ['maya'] : [],
+      assignedKidIds: targetKidId ? [targetKidId] : [],
       archived: false,
-      createdAt: nowMs - (10 - idx) * 60_000
+      createdAt: nowMs - (STARTER_CHORES.length - idx) * 60_000
     };
   });
 
@@ -78,7 +84,7 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
       ...tpl,
       id,
       active: true,
-      createdAt: nowMs - (10 - idx) * 60_000
+      createdAt: nowMs - (STARTER_REWARDS.length - idx) * 60_000
     };
   });
 
@@ -219,7 +225,7 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
     createdAt: nowMs - dayMs,
     label: `Daily Auto-Save (${today})`,
     trigger: 'daily',
-    summary: '2 kids · 6 chores · 8 rewards',
+    summary: `2 kids · ${choreIds.length} chores · ${rewardIds.length} rewards`,
     data: structuredClone(data)
   };
 
@@ -242,7 +248,7 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
         type: 'chore_submitted',
         targetRole: 'parent',
         kidId: 'maya',
-        title: 'Maya finished Make Your Bed',
+        title: `Maya finished ${makeBedChore.title}`,
         body: 'Waiting for approval in your queue.',
         createdAt: nowMs - 15 * 60_000
       },
@@ -251,8 +257,8 @@ function buildSeededDemoDocument(nowMs = Date.now()): RoomDocument {
         type: 'redemption_requested',
         targetRole: 'parent',
         kidId: 'leo',
-        title: 'Leo requested 30 Min Extra Screen Time',
-        body: '10 DB reserved pending approval.',
+        title: `Leo requested ${rewards.rew_1.title}`,
+        body: `${rewards.rew_1.costDb} DB reserved pending approval.`,
         createdAt: nowMs - 40 * 60_000
       }
     }
