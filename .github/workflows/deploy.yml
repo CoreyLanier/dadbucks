@@ -97,10 +97,10 @@ jobs:
           trap 'rm -f "$SA_FILE"' EXIT
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$SA_FILE"
           chmod 600 "$SA_FILE"
-          GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx -y firebase-tools@latest deploy --only database,storage --project dadbucks-app --non-interactive --force
+          GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx -y firebase-tools@latest deploy --only database --project dadbucks-app --non-interactive --force
           if [ "$DEPLOY_BLAZE_FUNCTIONS" = "true" ]; then
             npm --prefix functions ci
-            GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx -y firebase-tools@latest deploy --only functions --project dadbucks-app --non-interactive --force
+            GOOGLE_APPLICATION_CREDENTIALS="$SA_FILE" npx -y firebase-tools@latest deploy --only storage,functions --project dadbucks-app --non-interactive --force
           else
-            echo "::notice::Skipping Blaze Cloud Functions deploy (set repo variable DEPLOY_BLAZE_FUNCTIONS=true after upgrading Firebase to Blaze)."
+            echo "::notice::Skipping Blaze Storage & Cloud Functions deploy (set repo variable DEPLOY_BLAZE_FUNCTIONS=true after upgrading Firebase to Blaze)."
           fi
