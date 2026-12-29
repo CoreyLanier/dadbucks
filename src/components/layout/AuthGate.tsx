@@ -649,6 +649,12 @@ export function AuthGate({
             </form>
           )}
         </div>
+        <div
+          className="text-center text-xs text-muted"
+          style={{ marginTop: 12, opacity: 0.7 }}
+        >
+          v{__APP_VERSION__} · {__APP_COMMIT__}
+        </div>
       </div>
     </div>
   );
