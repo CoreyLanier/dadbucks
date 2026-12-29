@@ -253,6 +253,16 @@ export function AuthGate({
         unsubPairingRef.current = unsub;
         setWaitingApproval(true);
       } else {
+        if (wizardStep < 3) {
+          if (wizardStep === 1 && sanitizeRoomId(roomId).length < 3) {
+            throw new Error('Room ID must be at least 3 letters or numbers.');
+          }
+          if (wizardStep === 2 && kids.some((k) => !k.name.trim())) {
+            throw new Error('Please enter a name for each child.');
+          }
+          setWizardStep((s) => (s < 3 ? ((s + 1) as 1 | 2 | 3) : 3));
+          return;
+        }
         if (kids.some((k) => !k.name.trim())) {
           throw new Error('Please enter a name for each child.');
         }
@@ -602,6 +612,7 @@ export function AuthGate({
                   )}
                   {wizardStep < 3 ? (
                     <button
+                      key="wizard-next"
                       type="button"
                       className="btn btn-primary"
                       style={{ flex: 1 }}
@@ -622,6 +633,7 @@ export function AuthGate({
                     </button>
                   ) : (
                     <button
+                      key="wizard-submit"
                       type="submit"
                       className="btn btn-primary"
                       style={{ flex: 1 }}
