@@ -102,6 +102,12 @@ export function SettingsBackupsTab({
       <div className="font-bold text-sm mb-2">Diagnostics</div>
       <div className="card-subtle text-xs">
         <div>
+          Version:{' '}
+          <strong>
+            v{__APP_VERSION__} · {__APP_COMMIT__}
+          </strong>
+        </div>
+        <div>
           Mode: <strong>{diag.mode}</strong>
         </div>
         <div>

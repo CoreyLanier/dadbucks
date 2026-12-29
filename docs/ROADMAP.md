@@ -52,7 +52,7 @@ We use a **2-tier Guided Loop**:
 - [x] `GAME-05` Expanded 24-Badge Catalog with `All / Unlocked / Locked` filters.
 - [x] `PAR-03` Chore & Reward Cloning + 4 Seasonal Preset Packs (`Summer`, `Back to School`, `Fall & Holidays`, `Winter & Snow`).
 
-## Phase 2B — Blaze Cloud Upgrade *(Firebase Blaze — ~$0–$1/mo)* ✅ Ready for Blaze Deploy
+## Phase 2B — Blaze Cloud Upgrade *(Firebase Blaze — ~$0–$1/mo)* ✅ Deployed
 - [x] `BLAZE-02` Cloud Functions V2 Web Push (`functions/src/index.ts`, `pushLogic.ts`, `firebase-messaging-sw.js`, `pushService.ts`) with Quiet Hours (`21:00–07:00`) & 60s burst coalescing.
 - [x] `BLAZE-03` Compressed client-side photo proof (`imageCompress.ts`, `storage.rules`, Lightbox preview) + 14-day auto-expiration scheduler (`cleanupExpiredPhotoProofs`).
 - [x] `BLAZE-04` Atomic parent callable Functions (`atomicResolveChoreClaim`, `atomicResolveRedemption`) & 3:00 AM daily Cloud Snapshots scheduler (`dailyRoomSnapshots`).
