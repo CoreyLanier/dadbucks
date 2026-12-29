@@ -29,6 +29,14 @@ export const RECAPTCHA_SITE_KEY = '6LfmH0wuAAAAAMycX6kdvMc4OMU4UXMV1kgUERN6';
 export const DEFAULT_FCM_VAPID_KEY =
   'BM_-qpPSa7jWoVq2hO3Z3xdXLiVQGn70F37OtgC3PJE2rlLAoa18_t9xtUUDTkqfJ-YwdnTt6mVzNp7Co_M1hZ8';
 
+/**
+ * Cloud Functions region & toggle for Blaze atomic parent callables (`BLAZE-04`).
+ * If a room is still on Firebase Spark (Functions not yet deployed) or offline,
+ * `BlazeCallableClient` automatically falls back to multi-path RTDB updates.
+ */
+export const BLAZE_FUNCTIONS_REGION = 'us-central1';
+export const ENABLE_BLAZE_CALLABLES = true;
+
 export function isFirebaseConfigured(): boolean {
   const apiKey = firebaseConfig.apiKey ?? '';
   const dbUrl = firebaseConfig.databaseURL ?? '';

@@ -1,49 +1,69 @@
 /* Phase 3 — Banknote Foil Themes, Avatar Frames, Golden Envelope, Sunday Mint Review & Setup Wizard */
 
-/* KID-06: Unlockable Banknote Foil Themes */
+/* KID-06: Unlockable Banknote Foil Themes (high-contrast token overrides per foil) */
 .banknote-card.foil-gold_bullion {
+  --banknote-ink: #fffbeb;
+  --banknote-muted: #fef3c7;
+  --banknote-gold: #ffffff;
+  --banknote-border: rgba(255, 251, 235, 0.48);
+  --banknote-chip-bg: rgba(45, 22, 0, 0.32);
   background-color: #6b4400;
   background-image:
     radial-gradient(rgba(255, 241, 178, 0.22) 1px, transparent 1px),
-    linear-gradient(135deg, #925c04 0%, #c4840e 45%, #7a4c00 100%);
-  color: #fffbeb;
+    linear-gradient(135deg, #784800 0%, #a16207 48%, #5c3700 100%);
+  color: var(--banknote-ink);
 }
 
 .banknote-card.foil-aurora_holo {
+  --banknote-ink: #f8fafc;
+  --banknote-muted: #e0f2fe;
+  --banknote-gold: #fef08a;
+  --banknote-border: rgba(255, 255, 255, 0.4);
+  --banknote-chip-bg: rgba(15, 23, 42, 0.3);
   background-color: #164e63;
   background-image:
     radial-gradient(rgba(255, 255, 255, 0.18) 1px, transparent 1px),
-    linear-gradient(135deg, #0f766e 0%, #2563eb 52%, #7c3aed 100%);
-  color: #f8fafc;
+    linear-gradient(135deg, #0f766e 0%, #1d4ed8 52%, #6d28d9 100%);
+  color: var(--banknote-ink);
 }
 
 .banknote-card.foil-midnight_sapphire {
+  --banknote-ink: #eff6ff;
+  --banknote-muted: #bfdbfe;
+  --banknote-gold: #fcd34d;
+  --banknote-border: rgba(147, 197, 253, 0.45);
+  --banknote-chip-bg: rgba(255, 255, 255, 0.14);
   background-color: #0f172a;
   background-image:
     radial-gradient(rgba(147, 197, 253, 0.2) 1px, transparent 1px),
     linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #0c4a6e 100%);
-  color: #eff6ff;
+  color: var(--banknote-ink);
 }
 
 .banknote-card.foil-crimson_royal {
+  --banknote-ink: #fff1f2;
+  --banknote-muted: #fecdd3;
+  --banknote-gold: #fde047;
+  --banknote-border: rgba(253, 224, 71, 0.45);
+  --banknote-chip-bg: rgba(0, 0, 0, 0.24);
   background-color: #581c36;
   background-image:
     radial-gradient(rgba(253, 224, 71, 0.2) 1px, transparent 1px),
     linear-gradient(135deg, #7f1d1d 0%, #9d174d 55%, #4c1d95 100%);
-  color: #fff1f2;
+  color: var(--banknote-ink);
 }
 
 /* KID-06: Unlockable Avatar Frames */
 .avatar-frame-emerald_ring {
-  box-shadow: 0 0 0 2.5px #10b981, 0 0 0 5px rgba(16, 185, 129, 0.22);
+  box-shadow: 0 0 0 2.5px #10b981, 0 0 0 5px rgba(16, 185, 129, 0.24);
 }
 
 .avatar-frame-flame_aura {
-  box-shadow: 0 0 0 2.5px #f97316, 0 0 10px rgba(249, 115, 22, 0.45);
+  box-shadow: 0 0 0 2.5px #f97316, 0 0 10px rgba(249, 115, 22, 0.48);
 }
 
 .avatar-frame-gold_laurel {
-  box-shadow: 0 0 0 3px #f59e0b, 0 0 0 6px rgba(245, 158, 11, 0.24);
+  box-shadow: 0 0 0 3px #f59e0b, 0 0 0 6px rgba(245, 158, 11, 0.26);
 }
 
 .avatar-frame-diamond_prism {
@@ -62,40 +82,46 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  border: 1.5px solid var(--md-sys-color-outline-variant, var(--border));
-  background: var(--md-sys-color-surface-container, var(--surface-2));
-  color: inherit;
+  min-height: 48px;
+  padding: 12px;
+  border-radius: var(--md-sys-shape-md);
+  border: 1.5px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.wardrobe-tile:hover:not(:disabled) {
+  background: var(--md-sys-color-surface-container);
 }
 
 .wardrobe-tile.active {
-  border-color: var(--emerald);
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+  border-color: var(--md-sys-color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent);
 }
 
 .wardrobe-tile.locked {
-  opacity: 0.58;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
 .wardrobe-swatch {
   width: 100%;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--md-sys-shape-sm);
 }
 
 .wardrobe-swatch.foil-classic_mint {
   background: linear-gradient(135deg, #064e3b, #10b981);
 }
 .wardrobe-swatch.foil-gold_bullion {
-  background: linear-gradient(135deg, #925c04, #eab308);
+  background: linear-gradient(135deg, #784800, #ca8a04);
 }
 .wardrobe-swatch.foil-aurora_holo {
-  background: linear-gradient(135deg, #0f766e, #2563eb, #7c3aed);
+  background: linear-gradient(135deg, #0f766e, #1d4ed8, #6d28d9);
 }
 .wardrobe-swatch.foil-midnight_sapphire {
   background: linear-gradient(135deg, #0f172a, #1d4ed8);
@@ -106,16 +132,24 @@
 
 /* GAME-04: Weekend Mystery Bounty ("Golden Envelope") */
 .golden-envelope-card {
-  border-radius: var(--md-sys-shape-lg, 18px);
-  border: 1.5px solid rgba(245, 158, 11, 0.6);
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.18), rgba(245, 158, 11, 0.08));
+  border-radius: var(--md-sys-shape-lg);
+  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-tertiary) 55%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--md-sys-color-tertiary-container) 75%, var(--md-sys-color-surface-container-lowest)),
+    color-mix(in srgb, var(--md-sys-color-tertiary-container) 35%, var(--md-sys-color-surface-container-lowest))
+  );
   padding: 14px 16px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .golden-envelope-card.revealed {
-  border-color: rgba(16, 185, 129, 0.45);
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(16, 185, 129, 0.08));
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 50%, transparent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--md-sys-color-tertiary-container) 45%, var(--md-sys-color-surface-container-lowest)),
+    color-mix(in srgb, var(--md-sys-color-primary-container) 45%, var(--md-sys-color-surface-container-lowest))
+  );
 }
 
 /* PAR-04: Sunday Family Mint Review */
@@ -127,21 +161,29 @@
 
 .mint-step-pill {
   flex: 1;
+  min-height: 40px;
   text-align: center;
   padding: 6px 8px;
-  border-radius: 999px;
-  font-size: 0.76rem;
+  border-radius: var(--md-sys-shape-full);
+  font-size: 0.78rem;
   font-weight: 700;
-  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
-  background: var(--md-sys-color-surface-container, var(--surface-2));
-  color: var(--text-muted);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface-variant);
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+@media (max-width: 599px) {
+  .mint-step-pill {
+    min-height: 44px;
+  }
 }
 
 .mint-step-pill.active {
-  background: var(--md-sys-color-primary-container, rgba(16, 185, 129, 0.18));
-  color: var(--md-sys-color-on-primary-container, var(--emerald));
-  border-color: var(--emerald);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  border-color: var(--md-sys-color-primary);
 }
 
 /* UI-03: 3-Step Family Setup Wizard */
@@ -153,23 +195,24 @@
 }
 
 .wizard-step-chip {
-  padding: 6px 8px;
-  border-radius: 10px;
+  padding: 8px 6px;
+  border-radius: var(--md-sys-shape-sm);
   text-align: center;
   font-size: 0.74rem;
   font-weight: 700;
-  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
-  background: var(--md-sys-color-surface-container, var(--surface-2));
-  color: var(--text-muted);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 .wizard-step-chip.active {
-  border-color: var(--emerald);
-  background: var(--md-sys-color-primary-container, rgba(16, 185, 129, 0.16));
-  color: var(--md-sys-color-on-primary-container, var(--emerald));
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
 }
 
 .wizard-step-chip.done {
-  border-color: rgba(16, 185, 129, 0.45);
-  color: var(--emerald);
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 50%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-primary-container) 40%, var(--md-sys-color-surface-container-lowest));
+  color: var(--md-sys-color-primary);
 }

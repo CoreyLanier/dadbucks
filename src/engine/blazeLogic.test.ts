@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildServerAlertUpdates,
+  computeServerClaimApprovalEffects,
+  computeServerKidBalance
+} from '../../functions/src/atomicEffects';
+import {
   buildCoalescedPush,
   isWithinQuietHours,
   selectPushTargets
@@ -8,7 +13,9 @@ import {
   computePrunedSnapshotIds,
   findExpiredPhotoClaimIds,
   shouldCreateDailySnapshot,
+  stripUndefinedDeep,
   validateAtomicClaimTransition,
+  validateAtomicKidRequestTransition,
   validateAtomicRedemptionTransition
 } from '../../functions/src/snapshotLogic';
 import {
@@ -161,6 +168,105 @@ describe('Blaze Cloud Functions V2 pure logic (BLAZE-02, BLAZE-03, BLAZE-04)', (
     });
     expect(validateAtomicRedemptionTransition({ status: 'approved' }, 'approve').ok).toBe(false);
     expect(validateAtomicRedemptionTransition({ status: 'fulfilled' }, 'fulfill').ok).toBe(false);
+    expect(validateAtomicKidRequestTransition({ status: 'pending' }).ok).toBe(true);
+    expect(validateAtomicKidRequestTransition({ status: 'approved' }).ok).toBe(false);
+  });
+
+  it('computes server-side atomic claim effects (streaks, shields, badges, alerts, undefined stripping)', () => {
+    const cleaned = stripUndefinedDeep({ a: 1, b: undefined, nested: { ok: true, drop: undefined } });
+    expect(cleaned).toEqual({ a: 1, nested: { ok: true } });
+    expect('b' in cleaned).toBe(false);
+
+    const tz = 'America/Chicago';
+    const claims: Record<
+      string,
+      { id: string; choreId: string; kidId: string; status: string; submittedAt: number }
+    > = {};
+    for (let d = 1; d <= 6; d++) {
+      const ts = zonedDateTimeToUtcMs(`2026-06-0${d}`, '16:00', tz)!;
+      claims[`c_${d}`] = {
+        id: `c_${d}`,
+        choreId: 'ch_1',
+        kidId: 'maya',
+        status: 'approved',
+        submittedAt: ts
+      };
+    }
+    const day7Ts = zonedDateTimeToUtcMs('2026-06-07', '16:00', tz)!;
+    const day7Claim = {
+      id: 'c_7',
+      choreId: 'ch_1',
+      kidId: 'maya',
+      status: 'approved',
+      submittedAt: day7Ts,
+      wasOnTime: true,
+      completedSteps: [true, true]
+    };
+    claims.c_7 = day7Claim;
+
+    const roomData = {
+      settings: { timeZone: tz },
+      kids: {
+        maya: {
+          id: 'maya',
+          name: 'Maya',
+          streakCurrent: 6,
+          streakBest: 6,
+          streakShields: 0,
+          streakShieldLastMilestone: 0,
+          badges: { first_chore: 100 }
+        }
+      },
+      chores: {
+        ch_1: { id: 'ch_1', title: 'Clean Desk', valueDb: 5, assignmentType: 'bounty' }
+      },
+      choreClaims: claims,
+      ledger: {
+        l1: { id: 'l1', kidId: 'maya', type: 'chore_earned', amountDb: 22 }
+      },
+      redemptions: {
+        r1: { id: 'r1', kidId: 'maya', costDb: 2, status: 'pending' }
+      }
+    };
+
+    expect(computeServerKidBalance(roomData, 'maya')).toEqual({
+      ledgerDb: 22,
+      heldDb: 2,
+      availableDb: 20
+    });
+
+    const effects = computeServerClaimApprovalEffects(roomData, day7Claim, 5, day7Ts);
+    expect(effects.rtdbUpdates['data/kids/maya/streakCurrent']).toBe(7);
+    expect(effects.rtdbUpdates['data/kids/maya/streakShields']).toBe(1);
+    expect(effects.newBadges).toEqual(
+      expect.arrayContaining([
+        'streak_7',
+        'shield_earner',
+        'early_bird',
+        'bounty_hunter',
+        'checklist_champ',
+        'saver_25'
+      ])
+    );
+
+    const existingAlerts: Record<string, { id: string; createdAt: number }> = {};
+    for (let i = 1; i <= 51; i++) {
+      existingAlerts[`a_${i}`] = { id: `a_${i}`, createdAt: i * 100 };
+    }
+    const alertPatch = buildServerAlertUpdates(
+      existingAlerts,
+      {
+        type: 'chore_approved',
+        targetRole: 'kid',
+        kidId: 'maya',
+        title: 'Approved!',
+        body: 'Clean Desk'
+      },
+      999_999
+    );
+    expect(alertPatch['alerts/a_1']).toBeNull();
+    expect(alertPatch['alerts/a_2']).toBeNull();
+    expect(alertPatch['alerts/a_3']).toBeUndefined();
   });
 
   it('validates proof image files, scaling dimensions, and expiry countdown', () => {

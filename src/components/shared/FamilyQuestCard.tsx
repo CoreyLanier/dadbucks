@@ -282,7 +282,14 @@ export function FamilyQuestCard({ data, role, adapter }: FamilyQuestCardProps) {
         </div>
       </div>
 
-      <div className="progress-track mt-2">
+      <div
+        className="progress-track mt-2"
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={`${quest.title} progress ${currentCount} of ${goalCount}${unit}`}
+      >
         <div
           className={`progress-fill ${completed ? 'emerald' : 'gold'}`}
           style={{ width: `${pct}%` }}

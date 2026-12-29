@@ -4,6 +4,7 @@
  */
 
 export const MAX_CLOUD_SNAPSHOTS = 10;
+export const MAX_ROOM_ALERTS = 50;
 
 export interface MinimalSnapshot {
   id: string;
@@ -21,6 +22,26 @@ export interface MinimalRoomForSnapshot {
     };
   };
   snapshots?: Record<string, MinimalSnapshot>;
+}
+
+/**
+ * Recursively strips `undefined` object keys so Firebase Admin RTDB transactions
+ * and multi-path `.update()` calls never fail on `undefined` property values.
+ */
+export function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
 }
 
 export function getRoomDateKeyInTz(nowMs: number, timeZone = 'America/Chicago'): string {
@@ -83,7 +104,17 @@ export function computePrunedSnapshotIds(
  * Finds chore claims whose 14-day photo proof retention has elapsed (`BLAZE-03`).
  */
 export function findExpiredPhotoClaimIds(
-  claims: Record<string, { photoUrl?: string; photoStoragePath?: string; photoExpiresAt?: number; photoExpired?: boolean }> | undefined,
+  claims:
+    | Record<
+        string,
+        {
+          photoUrl?: string;
+          photoStoragePath?: string;
+          photoExpiresAt?: number;
+          photoExpired?: boolean;
+        }
+      >
+    | undefined,
   nowMs: number
 ): Array<{ claimId: string; photoStoragePath?: string }> {
   if (!claims) return [];
@@ -139,4 +170,17 @@ export function validateAtomicRedemptionTransition(
   }
   const shouldDebit = action !== 'decline' && redemption.status === 'pending';
   return { ok: true, shouldDebit };
+}
+
+/**
+ * Idempotency guard for `atomicResolveKidRequest` (`BLAZE-04`).
+ */
+export function validateAtomicKidRequestTransition(
+  req: { status?: string } | null | undefined
+): { ok: boolean; error?: string } {
+  if (!req) return { ok: false, error: 'Request not found.' };
+  if (req.status !== 'pending') {
+    return { ok: false, error: 'This request has already been resolved.' };
+  }
+  return { ok: true };
 }

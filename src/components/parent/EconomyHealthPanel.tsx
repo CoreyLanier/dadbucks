@@ -102,6 +102,11 @@ export function EconomyHealthPanel({ data, adapter }: EconomyHealthPanelProps) {
 
               <div
                 className="economy-meter-wrap"
+                role="progressbar"
+                aria-valuenow={k.routineBaseWeeklyDb}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={`${k.name} weekly earning velocity ${k.routineBaseWeeklyDb} DB per week`}
                 title={`Target 50–70 DB/wk shaded band. Max with bonuses: ${k.routineMaxWeeklyDb} DB/wk`}
               >
                 <div className="economy-meter-target-band" />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckSquare,
   Gift,
@@ -9,18 +9,9 @@ import {
   Wallet
 } from 'lucide-react';
 import { AppShell, type NavItem } from './components/layout/AppShell';
-import { AuthGate } from './components/layout/AuthGate';
-import { KioskOverlay } from './components/layout/KioskOverlay';
 import { KidChoresView } from './components/kid/KidChoresView';
 import { KidHomeView } from './components/kid/KidHomeView';
-import { KidRewardsView } from './components/kid/KidRewardsView';
-import { ParentChoresView } from './components/parent/ParentChoresView';
 import { ParentDashboard } from './components/parent/ParentDashboard';
-import { ParentRewardsView } from './components/parent/ParentRewardsView';
-import { RoomSettingsModal } from './components/parent/RoomSettingsModal';
-import { ActivityLedgerView } from './components/shared/ActivityLedgerView';
-import { LeaderboardView } from './components/shared/LeaderboardView';
-import { NotificationsModal } from './components/shared/NotificationsModal';
 import { useToast } from './context/ToastContext';
 import { getChoresForKid } from './engine/chores';
 import type { CreateRoomInput, RoomDataAdapter, SyncStatus } from './services/dataAdapter';
@@ -39,6 +30,36 @@ import type {
   SessionState
 } from './types/dadbucks';
 import { fireConfetti, showBrowserNotification } from './utils/celebrate';
+
+const AuthGate = lazy(() =>
+  import('./components/layout/AuthGate').then((m) => ({ default: m.AuthGate }))
+);
+const KioskOverlay = lazy(() =>
+  import('./components/layout/KioskOverlay').then((m) => ({ default: m.KioskOverlay }))
+);
+const ParentChoresView = lazy(() =>
+  import('./components/parent/ParentChoresView').then((m) => ({ default: m.ParentChoresView }))
+);
+const ParentRewardsView = lazy(() =>
+  import('./components/parent/ParentRewardsView').then((m) => ({ default: m.ParentRewardsView }))
+);
+const KidRewardsView = lazy(() =>
+  import('./components/kid/KidRewardsView').then((m) => ({ default: m.KidRewardsView }))
+);
+const ActivityLedgerView = lazy(() =>
+  import('./components/shared/ActivityLedgerView').then((m) => ({
+    default: m.ActivityLedgerView
+  }))
+);
+const LeaderboardView = lazy(() =>
+  import('./components/shared/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
+);
+const RoomSettingsModal = lazy(() =>
+  import('./components/parent/RoomSettingsModal').then((m) => ({ default: m.RoomSettingsModal }))
+);
+const NotificationsModal = lazy(() =>
+  import('./components/shared/NotificationsModal').then((m) => ({ default: m.NotificationsModal }))
+);
 
 const THEME_KEY = 'dadbucks_theme_v2';
 
@@ -431,25 +452,36 @@ export function App() {
 
   if (!session) {
     return (
-      <AuthGate
-        onStartDemo={startDemo}
-        onOpenRoomAsParent={handleOpenRoomAsParent}
-        onCreateRoom={handleCreateRoom}
-        onRequestCoParent={(rid, label, onApproved, onErr) =>
-          firebaseAdapter.requestCoParentAccess(rid, label, onApproved, onErr)
+      <Suspense
+        fallback={
+          <div className="auth-page" role="status">
+            <div className="auth-card" style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: '2.2rem', marginBottom: 8 }}>💵</div>
+              <div className="font-bold">Loading Dadbucks…</div>
+            </div>
+          </div>
         }
-        onCancelCoParentRequest={(rid) => firebaseAdapter.cancelCoParentRequest(rid)}
-        onParentApproved={handleParentApproved}
-        onRequestKidDevice={(rid, label, onApproved, onErr) =>
-          firebaseAdapter.requestKidDeviceAccess(rid, label, onApproved, onErr)
-        }
-        onKidApproved={handleKidApproved}
-        onWatchParentAuth={(cb) => firebaseAdapter.watchParentAuth(cb)}
-        onSignInGoogle={() => firebaseAdapter.signInParentWithGoogle()}
-        onSignInEmail={(em, pw) => firebaseAdapter.signInParentWithEmail(em, pw)}
-        onCreateEmailAccount={(em, pw) => firebaseAdapter.createParentWithEmail(em, pw)}
-        onSignOutParent={() => firebaseAdapter.signOutParent()}
-      />
+      >
+        <AuthGate
+          onStartDemo={startDemo}
+          onOpenRoomAsParent={handleOpenRoomAsParent}
+          onCreateRoom={handleCreateRoom}
+          onRequestCoParent={(rid, label, onApproved, onErr) =>
+            firebaseAdapter.requestCoParentAccess(rid, label, onApproved, onErr)
+          }
+          onCancelCoParentRequest={(rid) => firebaseAdapter.cancelCoParentRequest(rid)}
+          onParentApproved={handleParentApproved}
+          onRequestKidDevice={(rid, label, onApproved, onErr) =>
+            firebaseAdapter.requestKidDeviceAccess(rid, label, onApproved, onErr)
+          }
+          onKidApproved={handleKidApproved}
+          onWatchParentAuth={(cb) => firebaseAdapter.watchParentAuth(cb)}
+          onSignInGoogle={() => firebaseAdapter.signInParentWithGoogle()}
+          onSignInEmail={(em, pw) => firebaseAdapter.signInParentWithEmail(em, pw)}
+          onCreateEmailAccount={(em, pw) => firebaseAdapter.createParentWithEmail(em, pw)}
+          onSignOutParent={() => firebaseAdapter.signOutParent()}
+        />
+      </Suspense>
     );
   }
 
@@ -471,46 +503,56 @@ export function App() {
   // Family Shared-Tablet Kiosk Switcher
   if (session.kioskMode && !session.kioskParentUnlocked && !session.kidId) {
     return (
-      <KioskOverlay
-        roomId={session.roomId}
-        data={roomData}
-        onSelectKid={(kidId) => {
-          const next: SessionState = {
-            ...session,
-            role: 'kid',
-            kidId,
-            kioskMode: true,
-            kioskParentUnlocked: false
-          };
-          saveSession(next);
-          setSession(next);
-          setActiveTab('home');
-        }}
-        onUnlockParent={() => {
-          const next: SessionState = {
-            ...session,
-            role: 'parent',
-            kidId: undefined,
-            kioskMode: true,
-            kioskParentUnlocked: true
-          };
-          saveSession(next);
-          setSession(next);
-          setActiveTab('home');
-        }}
-        onExitKiosk={() => {
-          const next: SessionState = {
-            ...session,
-            role: 'parent',
-            kidId: undefined,
-            kioskMode: false,
-            kioskParentUnlocked: false
-          };
-          saveSession(next);
-          setSession(next);
-          setActiveTab('home');
-        }}
-      />
+      <Suspense
+        fallback={
+          <div className="auth-page" role="status">
+            <div className="auth-card" style={{ textAlign: 'center' }}>
+              <div className="font-bold">Loading Family Kiosk…</div>
+            </div>
+          </div>
+        }
+      >
+        <KioskOverlay
+          roomId={session.roomId}
+          data={roomData}
+          onSelectKid={(kidId) => {
+            const next: SessionState = {
+              ...session,
+              role: 'kid',
+              kidId,
+              kioskMode: true,
+              kioskParentUnlocked: false
+            };
+            saveSession(next);
+            setSession(next);
+            setActiveTab('home');
+          }}
+          onUnlockParent={() => {
+            const next: SessionState = {
+              ...session,
+              role: 'parent',
+              kidId: undefined,
+              kioskMode: true,
+              kioskParentUnlocked: true
+            };
+            saveSession(next);
+            setSession(next);
+            setActiveTab('home');
+          }}
+          onExitKiosk={() => {
+            const next: SessionState = {
+              ...session,
+              role: 'parent',
+              kidId: undefined,
+              kioskMode: false,
+              kioskParentUnlocked: false
+            };
+            saveSession(next);
+            setSession(next);
+            setActiveTab('home');
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -619,88 +661,100 @@ export function App() {
       onDemoSwitchRole={session.mode === 'demo' ? handleDemoSwitchRole : undefined}
       onDemoReset={session.mode === 'demo' ? handleDemoReset : undefined}
     >
-      {session.role === 'parent' ? (
-        <>
-          {activeTab === 'home' && <ParentDashboard data={roomData} adapter={adapter} />}
-          {activeTab === 'chores' && <ParentChoresView data={roomData} adapter={adapter} />}
-          {activeTab === 'rewards' && <ParentRewardsView data={roomData} adapter={adapter} />}
-          {activeTab === 'ledger' && (
-            <ActivityLedgerView data={roomData} role="parent" adapter={adapter} />
-          )}
-          {activeTab === 'board' && <LeaderboardView data={roomData} role="parent" />}
-        </>
-      ) : activeKidId ? (
-        <>
-          {activeTab === 'home' && (
-            <KidHomeView
-              data={roomData}
-              kidId={activeKidId}
-              adapter={adapter}
-              onGoToRewards={() => setActiveTab('rewards')}
-            />
-          )}
-          {activeTab === 'chores' && (
-            <KidChoresView data={roomData} kidId={activeKidId} adapter={adapter} />
-          )}
-          {activeTab === 'rewards' && (
-            <KidRewardsView data={roomData} kidId={activeKidId} adapter={adapter} />
-          )}
-          {activeTab === 'ledger' && (
-            <ActivityLedgerView
-              data={roomData}
-              role="kid"
-              kidId={activeKidId}
-              adapter={adapter}
-            />
-          )}
-          {activeTab === 'board' && (
-            <LeaderboardView data={roomData} role="kid" currentKidId={activeKidId} />
-          )}
-        </>
-      ) : null}
+      <Suspense
+        fallback={
+          <div className="card-subtle text-sm text-muted" role="status">
+            Loading view…
+          </div>
+        }
+      >
+        {session.role === 'parent' ? (
+          <>
+            {activeTab === 'home' && <ParentDashboard data={roomData} adapter={adapter} />}
+            {activeTab === 'chores' && <ParentChoresView data={roomData} adapter={adapter} />}
+            {activeTab === 'rewards' && <ParentRewardsView data={roomData} adapter={adapter} />}
+            {activeTab === 'ledger' && (
+              <ActivityLedgerView data={roomData} role="parent" adapter={adapter} />
+            )}
+            {activeTab === 'board' && <LeaderboardView data={roomData} role="parent" />}
+          </>
+        ) : activeKidId ? (
+          <>
+            {activeTab === 'home' && (
+              <KidHomeView
+                data={roomData}
+                kidId={activeKidId}
+                adapter={adapter}
+                onGoToRewards={() => setActiveTab('rewards')}
+              />
+            )}
+            {activeTab === 'chores' && (
+              <KidChoresView data={roomData} kidId={activeKidId} adapter={adapter} />
+            )}
+            {activeTab === 'rewards' && (
+              <KidRewardsView data={roomData} kidId={activeKidId} adapter={adapter} />
+            )}
+            {activeTab === 'ledger' && (
+              <ActivityLedgerView
+                data={roomData}
+                role="kid"
+                kidId={activeKidId}
+                adapter={adapter}
+              />
+            )}
+            {activeTab === 'board' && (
+              <LeaderboardView data={roomData} role="kid" currentKidId={activeKidId} />
+            )}
+          </>
+        ) : null}
+      </Suspense>
 
       {settingsOpen && session.role === 'parent' && (
-        <RoomSettingsModal
-          roomId={session.roomId}
-          data={roomData}
-          snapshots={snapshots}
-          adapter={adapter}
-          onClose={() => setSettingsOpen(false)}
-          onLaunchKiosk={handleLaunchKiosk}
-        />
+        <Suspense fallback={null}>
+          <RoomSettingsModal
+            roomId={session.roomId}
+            data={roomData}
+            snapshots={snapshots}
+            adapter={adapter}
+            onClose={() => setSettingsOpen(false)}
+            onLaunchKiosk={handleLaunchKiosk}
+          />
+        </Suspense>
       )}
 
       {notifsOpen && (
-        <NotificationsModal
-          alerts={alerts}
-          role={session.role}
-          kidId={activeKidId}
-          settings={roomData.settings}
-          adapter={adapter}
-          previousLastReadAt={modalPrevReadAt}
-          onSelectAlert={(alert) => {
-            if (session.role === 'parent') {
-              if (alert.type === 'bonus' || alert.type === 'fine') {
-                setActiveTab('ledger');
+        <Suspense fallback={null}>
+          <NotificationsModal
+            alerts={alerts}
+            role={session.role}
+            kidId={activeKidId}
+            settings={roomData.settings}
+            adapter={adapter}
+            previousLastReadAt={modalPrevReadAt}
+            onSelectAlert={(alert) => {
+              if (session.role === 'parent') {
+                if (alert.type === 'bonus' || alert.type === 'fine') {
+                  setActiveTab('ledger');
+                } else {
+                  setActiveTab('home');
+                }
               } else {
-                setActiveTab('home');
+                if (alert.type === 'chore_approved' || alert.type === 'chore_rejected') {
+                  setActiveTab('chores');
+                } else if (
+                  alert.type === 'redemption_approved' ||
+                  alert.type === 'redemption_fulfilled' ||
+                  alert.type === 'redemption_declined'
+                ) {
+                  setActiveTab('home');
+                } else {
+                  setActiveTab('ledger');
+                }
               }
-            } else {
-              if (alert.type === 'chore_approved' || alert.type === 'chore_rejected') {
-                setActiveTab('chores');
-              } else if (
-                alert.type === 'redemption_approved' ||
-                alert.type === 'redemption_fulfilled' ||
-                alert.type === 'redemption_declined'
-              ) {
-                setActiveTab('home');
-              } else {
-                setActiveTab('ledger');
-              }
-            }
-          }}
-          onClose={() => setNotifsOpen(false)}
-        />
+            }}
+            onClose={() => setNotifsOpen(false)}
+          />
+        </Suspense>
       )}
     </AppShell>
   );

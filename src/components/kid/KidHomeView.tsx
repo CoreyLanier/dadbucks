@@ -1,16 +1,32 @@
 import { useState } from 'react';
-import { Award, Clock, Flame, HandCoins, Palette, Send, ShieldCheck, Target, Ticket, X } from 'lucide-react';
-import { BADGE_CATALOG, STARTER_CUSTOM_GOALS } from '../../data/starterTemplates';
+import {
+  Award,
+  Clock,
+  Flame,
+  HandCoins,
+  Palette,
+  Send,
+  ShieldCheck,
+  Target,
+  Ticket
+} from 'lucide-react';
+import { BADGE_CATALOG } from '../../data/starterTemplates';
 import { computeKidBalances } from '../../engine/balances';
 import { computeGoalMatchBreakdown, priceNamedBigGoal } from '../../engine/economy';
-import { getKidCosmeticUnlocks } from '../../engine/rituals';
 import { formatDb, formatRelativeTime } from '../../engine/normalize';
+import { getKidCosmeticUnlocks } from '../../engine/rituals';
 import type { RoomDataAdapter } from '../../services/dataAdapter';
-import type { AvatarFrameId, BanknoteThemeId, RedemptionRequest, RoomData } from '../../types/dadbucks';
+import type {
+  AvatarFrameId,
+  BanknoteThemeId,
+  RedemptionRequest,
+  RoomData
+} from '../../types/dadbucks';
 import { useToast } from '../../context/ToastContext';
 import { useEscapeKey } from '../../utils/useEscapeKey';
 import { FamilyQuestCard } from '../shared/FamilyQuestCard';
 import { MysteryBountyCard } from '../shared/MysteryBountyCard';
+import { KidHomeModals } from './home/KidHomeModals';
 
 interface KidHomeViewProps {
   data: RoomData;
@@ -30,11 +46,10 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
     kid?.customGoal?.retailPriceUsd ? String(kid.customGoal.retailPriceUsd) : ''
   );
   const [badgeFilter, setBadgeFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
+  const [showAllBadges, setShowAllBadges] = useState(false);
 
   const [reqModal, setReqModal] = useState<'transfer' | 'iou' | null>(null);
-  const [reqToKid, setReqToKid] = useState(
-    data.kidOrder.find((id) => id !== kidId) ?? ''
-  );
+  const [reqToKid, setReqToKid] = useState(data.kidOrder.find((id) => id !== kidId) ?? '');
   const [reqAmt, setReqAmt] = useState('5');
   const [reqNote, setReqNote] = useState('');
   const [activeTicket, setActiveTicket] = useState<RedemptionRequest | null>(null);
@@ -76,17 +91,19 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
     }
   };
 
-  // Active savings goal (either pinned reward or custom goal)
   const pinnedReward = kid.activeGoalId ? data.rewards[kid.activeGoalId] : undefined;
-  const customGoal = !pinnedReward ? kid.customGoal ?? null : null;
+  const customGoal = !pinnedReward ? (kid.customGoal ?? null) : null;
   const customMatch = customGoal ? computeGoalMatchBreakdown(customGoal) : null;
   const activeGoal = pinnedReward
     ? { title: pinnedReward.title, icon: pinnedReward.icon, targetDb: pinnedReward.costDb }
-    : customGoal ?? null;
+    : (customGoal ?? null);
 
-  const effectiveGoalTarget = customMatch ? customMatch.kidShareDb : activeGoal?.targetDb ?? 1;
+  const effectiveGoalTarget = customMatch ? customMatch.kidShareDb : (activeGoal?.targetDb ?? 1);
   const goalPct = activeGoal
-    ? Math.min(100, Math.max(0, Math.round((Math.max(0, balances.availableDb) / effectiveGoalTarget) * 100)))
+    ? Math.min(
+        100,
+        Math.max(0, Math.round((Math.max(0, balances.availableDb) / effectiveGoalTarget) * 100))
+      )
     : 0;
   const goalRemaining = activeGoal ? Math.max(0, effectiveGoalTarget - balances.availableDb) : 0;
 
@@ -94,11 +111,8 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
   const pendingIouDb = Object.values(data.requests)
     .filter((r) => r.type === 'iou' && r.fromKidId === kidId && r.status === 'pending')
     .reduce((sum, r) => sum + Math.max(0, Math.round(r.amountDb || 0)), 0);
-  const remainingIouHeadroom = Math.max(0, maxIouDb - (balances.outstandingIouDb + pendingIouDb));
-
-  const parsedUsd = parseFloat(customUsd);
-  const goalPricing =
-    Number.isFinite(parsedUsd) && parsedUsd > 0 ? priceNamedBigGoal(parsedUsd) : null;
+  const currentAndPendingIouDb = balances.outstandingIouDb + pendingIouDb;
+  const remainingIouHeadroom = Math.max(0, maxIouDb - currentAndPendingIouDb);
 
   const filteredBadges = BADGE_CATALOG.filter((b) => {
     const unlocked = Boolean(kid.badges?.[b.id]);
@@ -120,7 +134,9 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
   const handleCancelRedemption = async (red: RedemptionRequest) => {
     try {
       await adapter.cancelPendingRedemption(red.id, kidId);
-      showToast(`Cancelled "${red.rewardTitle}" — ${formatDb(red.costDb)} returned to your wallet!`);
+      showToast(
+        `Cancelled "${red.rewardTitle}" — ${formatDb(red.costDb)} returned to your wallet!`
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not cancel request', 'error');
     }
@@ -140,6 +156,9 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
       showToast('Enter a goal name.', 'error');
       return;
     }
+    const parsedUsd = parseFloat(customUsd);
+    const goalPricing =
+      Number.isFinite(parsedUsd) && parsedUsd > 0 ? priceNamedBigGoal(parsedUsd) : null;
     const targetDb = goalPricing
       ? goalPricing.targetDb
       : Math.max(1, parseInt(customTarget, 10) || 10);
@@ -196,7 +215,6 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               <button
                 type="button"
                 className="banknote-pill"
-                style={{ cursor: 'pointer', border: 'none' }}
                 onClick={() => setWardrobeOpen(true)}
                 aria-label="Customize banknote theme and avatar frame"
               >
@@ -211,25 +229,34 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
           </div>
           <div className="banknote-pills">
             {balances.heldDb > 0 && (
-              <span className="banknote-pill gold db-mono">{formatDb(balances.heldDb)} reserved</span>
+              <span className="banknote-pill gold db-mono">
+                {formatDb(balances.heldDb)} reserved
+              </span>
             )}
             {balances.outstandingIouDb > 0 && (
-              <span className="banknote-pill db-mono" style={{ background: 'rgba(244,63,94,0.28)' }}>
+              <span className="banknote-pill danger db-mono">
                 IOU: {formatDb(balances.outstandingIouDb)}
               </span>
             )}
-            <span className="banknote-pill gold db-mono">+{formatDb(balances.weeklyEarnedDb)} this week</span>
+            <span className="banknote-pill gold db-mono">
+              +{formatDb(balances.weeklyEarnedDb)} this week
+            </span>
             <span className="banknote-pill">{balances.weeklyChoresCompleted} chores/wk</span>
           </div>
           {balances.availableDb < 0 && (
-            <div className="text-xs" style={{ fontWeight: 700, color: '#ffe4e6', position: 'relative' }}>
+            <div
+              className="text-xs"
+              style={{ fontWeight: 700, color: '#ffe4e6', position: 'relative' }}
+            >
               Balance is negative — finish chores to pay it back!
             </div>
           )}
         </div>
 
-        {/* Savings Goal Card */}
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <div
+          className="card"
+          style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+        >
           <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
             <div className="font-bold flex items-center gap-2">
               <Target size={18} color="var(--gold)" aria-hidden="true" /> Savings Goal
@@ -256,11 +283,11 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               {customGoal && (
                 <div className="flex flex-wrap gap-2 mb-2">
                   {customGoal.rateDbPerUsd && (
-                    <span className="pill pill-blue db-mono">
-                      {customGoal.rateDbPerUsd} DB/$1
-                    </span>
+                    <span className="pill pill-blue db-mono">{customGoal.rateDbPerUsd} DB/$1</span>
                   )}
-                  <span className={`pill ${customGoal.parentApproved ? 'pill-emerald' : 'pill-muted'}`}>
+                  <span
+                    className={`pill ${customGoal.parentApproved ? 'pill-emerald' : 'pill-muted'}`}
+                  >
                     {customGoal.parentApproved ? 'Parent Approved ✓' : 'Waiting Parent Approval'}
                   </span>
                   {customMatch && customMatch.hasActiveMatch && (
@@ -271,11 +298,26 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
                 </div>
               )}
               {customMatch && customMatch.hasActiveMatch ? (
-                <div className="goal-match-track" title="Gold: your savings · Green: parent match">
+                <div
+                  className="goal-match-track"
+                  role="progressbar"
+                  aria-valuenow={goalPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${activeGoal.title} savings progress ${goalPct}%`}
+                  title="Gold: your savings · Green: parent match"
+                >
                   <div
                     className="goal-match-fill-kid"
                     style={{
-                      width: `${Math.min(100, Math.round((Math.min(Math.max(0, balances.availableDb), customMatch.kidShareDb) / customMatch.targetDb) * 100))}%`
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (Math.min(Math.max(0, balances.availableDb), customMatch.kidShareDb) /
+                            customMatch.targetDb) *
+                            100
+                        )
+                      )}%`
                     }}
                   />
                   <div
@@ -286,7 +328,14 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
                   />
                 </div>
               ) : (
-                <div className="progress-track">
+                <div
+                  className="progress-track"
+                  role="progressbar"
+                  aria-valuenow={goalPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${activeGoal.title} savings progress ${goalPct}%`}
+                >
                   <div className="progress-fill gold" style={{ width: `${goalPct}%` }} />
                 </div>
               )}
@@ -312,7 +361,6 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
         </div>
       </div>
 
-      {/* Streak + Quick Transfer/IOU Actions */}
       <div className="grid-2 mb-3">
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="flex items-center justify-between">
@@ -326,7 +374,10 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               </div>
               <div className="text-xs text-muted">Best streak: {kid.streakBest} days</div>
               <div className="flex flex-wrap items-center gap-2 mt-2">
-                <span className="pill pill-blue" title="Auto-protects a missed day. Earn 1 every 7-day streak (max 2).">
+                <span
+                  className="pill pill-blue"
+                  title="Auto-protects a missed day. Earn 1 every 7-day streak (max 2)."
+                >
                   🛡️ {kid.streakShields ?? 0}/2 Shields
                 </span>
                 {data.settings.streakPauseActive && (
@@ -344,7 +395,8 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
           </div>
         </div>
 
-        {(data.settings.enableKidTransfers || (data.settings.enableIouRequests && !isJunior)) && (
+        {(data.settings.enableKidTransfers ||
+          (data.settings.enableIouRequests && !isJunior)) && (
           <div className="card" style={{ marginBottom: 0 }}>
             <div className="stat-label mb-2">Quick Actions</div>
             <div className="flex flex-wrap gap-2">
@@ -379,21 +431,24 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
               )}
             </div>
             <div className="text-xs text-muted mt-2">
-              {isJunior ? 'Goes through Parent approval first.' : 'Both go through Parent approval first.'}
+              {isJunior
+                ? 'Goes through Parent approval first.'
+                : 'Both go through Parent approval first.'}
             </div>
           </div>
         )}
       </div>
 
-      {/* Weekly Co-Op Family Quest (GAME-03) & Golden Envelope (GAME-04) */}
-      <FamilyQuestCard data={data} role="kid" />
-      <MysteryBountyCard data={data} role="kid" kidId={kidId} adapter={adapter} />
+      <div className="events-grid">
+        <FamilyQuestCard data={data} role="kid" />
+        <MysteryBountyCard data={data} role="kid" kidId={kidId} adapter={adapter} />
+      </div>
 
-      {/* Active Approved Reward Tickets Wallet (KID-04) */}
       {approvedTickets.length > 0 && (
         <div className="card mb-3">
           <div className="font-bold text-sm mb-2 flex items-center gap-2">
-            <Ticket size={16} color="var(--gold)" aria-hidden="true" /> My Active Tickets ({approvedTickets.length})
+            <Ticket size={16} color="var(--gold)" aria-hidden="true" /> My Active Tickets (
+            {approvedTickets.length})
           </div>
           <div className="grid-2">
             {approvedTickets.map((t) => (
@@ -417,7 +472,6 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
         </div>
       )}
 
-      {/* Pending Requests Tracker */}
       {(waitingRedemptions.length > 0 || myPendingRequests.length > 0) && (
         <div className="card">
           <div className="font-bold text-sm mb-2 flex items-center gap-2">
@@ -474,7 +528,6 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
         </div>
       )}
 
-      {/* Badges Showcase — Circular Enamel Medallions */}
       <div className="section-header">
         <div>
           <h3 className="section-title">
@@ -487,11 +540,16 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
         </div>
       </div>
       <div className="badge-filter-row" role="tablist" aria-label="Filter badges">
-        {([
-          ['all', `All (${BADGE_CATALOG.length})`],
-          ['unlocked', `Unlocked (${Object.keys(kid.badges ?? {}).length})`],
-          ['locked', `Locked (${Math.max(0, BADGE_CATALOG.length - Object.keys(kid.badges ?? {}).length)})`]
-        ] as const).map(([id, label]) => (
+        {(
+          [
+            ['all', `All (${BADGE_CATALOG.length})`],
+            ['unlocked', `Unlocked (${Object.keys(kid.badges ?? {}).length})`],
+            [
+              'locked',
+              `Locked (${Math.max(0, BADGE_CATALOG.length - Object.keys(kid.badges ?? {}).length)})`
+            ]
+          ] as const
+        ).map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -505,357 +563,72 @@ export function KidHomeView({ data, kidId, adapter, onGoToRewards }: KidHomeView
         ))}
       </div>
       <div className="medallions-grid">
-        {filteredBadges.map((b) => {
-          const unlocked = Boolean(kid.badges?.[b.id]);
-          return (
-            <div key={b.id} className={`medallion-tile ${unlocked ? 'unlocked' : 'locked'}`}>
-              <div className="medallion-ring" aria-hidden="true">{b.icon}</div>
-              <div className="medallion-name">{b.name}</div>
-              <div className="medallion-hint">{b.hint}</div>
-            </div>
-          );
-        })}
+        {(showAllBadges || badgeFilter !== 'all' ? filteredBadges : filteredBadges.slice(0, 6)).map(
+          (b) => {
+            const unlocked = Boolean(kid.badges?.[b.id]);
+            return (
+              <div key={b.id} className={`medallion-tile ${unlocked ? 'unlocked' : 'locked'}`}>
+                <div className="medallion-ring" aria-hidden="true">
+                  {b.icon}
+                </div>
+                <div className="medallion-name">{b.name}</div>
+                <div className="medallion-hint">{b.hint}</div>
+              </div>
+            );
+          }
+        )}
       </div>
-
-      {/* Custom Goal Modal */}
-      {goalModal && (
-        <div className="modal-backdrop" onClick={() => setGoalModal(false)}>
-          <div
-            className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Custom savings goal"
-            onClick={(e) => e.stopPropagation()}
+      {badgeFilter === 'all' && filteredBadges.length > 6 && (
+        <div className="mt-3" style={{ textAlign: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-expanded={showAllBadges}
+            onClick={() => setShowAllBadges((v) => !v)}
           >
-            <div className="modal-header">
-              <h3 className="modal-title">🎯 Custom Savings Goal</h3>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Close"
-                onClick={() => setGoalModal(false)}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="field">
-                <label>Quick Ideas</label>
-                <div className="flex flex-wrap gap-2">
-                  {STARTER_CUSTOM_GOALS.map((sg) => (
-                    <button
-                      key={sg.title}
-                      type="button"
-                      className="filter-pill"
-                      onClick={() => {
-                        setCustomTitle(sg.title);
-                        setCustomIcon(sg.icon);
-                        setCustomTarget(String(sg.targetDb));
-                        const matchUsd = /\$([0-9]+)/.exec(sg.title);
-                        setCustomUsd(matchUsd ? matchUsd[1] : '');
-                      }}
-                    >
-                      {sg.icon} {sg.title}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="goal-pricer-box">
-                <div className="font-bold text-xs mb-1">Guided Named Big Goal Pricer</div>
-                <div className="text-xs text-muted mb-2">
-                  Better rates than raw cash (20 DB/$1): <strong>$20–$49 = 12 DB/$1</strong> ·{' '}
-                  <strong>$50+ = 10 DB/$1</strong>
-                </div>
-                <div className="field" style={{ marginBottom: 0 }}>
-                  <label>Store Price in USD (optional — auto-calculates DB)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    placeholder="e.g. 50"
-                    value={customUsd}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCustomUsd(val);
-                      const num = parseFloat(val);
-                      if (Number.isFinite(num) && num > 0) {
-                        setCustomTarget(String(priceNamedBigGoal(num).targetDb));
-                      }
-                    }}
-                  />
-                </div>
-                {goalPricing && (
-                  <>
-                    <div className="goal-pricer-summary">
-                      <span className="pill pill-gold db-mono">
-                        {goalPricing.rateDbPerUsd} DB/$1 → {formatDb(goalPricing.targetDb)}
-                      </span>
-                      <span className="text-xs text-muted">
-                        ~{goalPricing.estimatedWeeks} wks at 60 DB/wk
-                        {goalPricing.savingsVsCashDb > 0
-                          ? ` · Saves ${goalPricing.savingsVsCashDb} DB vs. raw cash!`
-                          : ''}
-                      </span>
-                    </div>
-                    {goalPricing.warning && (
-                      <div className="text-xs mt-2" style={{ color: 'var(--gold)' }}>
-                        ⚠️ {goalPricing.warning}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              <div className="form-row-2">
-                <div className="field">
-                  <label>Goal Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Lego Set"
-                    value={customTitle}
-                    onChange={(e) => setCustomTitle(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label>Target (DB)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={customTarget}
-                    onChange={(e) => setCustomTarget(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="field">
-                <label>Emoji Icon</label>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={customIcon}
-                  onChange={(e) => setCustomIcon(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="modal-footer">
-              {activeGoal && (
-                <button type="button" className="btn btn-danger" onClick={clearGoal}>
-                  Clear Goal
-                </button>
-              )}
-              <button type="button" className="btn btn-primary" onClick={saveCustomGoal}>
-                Save Goal
-              </button>
-            </div>
-          </div>
+            {showAllBadges ? 'Show fewer badges' : `Show all ${filteredBadges.length} badges`}
+          </button>
         </div>
       )}
 
-      {/* Transfer / IOU Modal */}
-      {reqModal && (
-        <div className="modal-backdrop" onClick={() => setReqModal(null)}>
-          <div
-            className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-label={reqModal === 'transfer' ? 'Send Dadbucks to sibling' : 'Ask parent for an IOU'}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h3 className="modal-title">
-                {reqModal === 'transfer' ? '💸 Send DB to Sibling' : '🤝 Ask Parent for an IOU'}
-              </h3>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Close"
-                onClick={() => setReqModal(null)}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="modal-body">
-              {reqModal === 'iou' && (
-                <div className="hint-box mb-2 text-xs">
-                  IOU Limit: <strong>{formatDb(maxIouDb)}</strong> · Current + pending:{' '}
-                  <strong>{formatDb(balances.outstandingIouDb + pendingIouDb)}</strong> · Available to borrow:{' '}
-                  <strong>{formatDb(remainingIouHeadroom)}</strong>
-                </div>
-              )}
-              {reqModal === 'transfer' && (
-                <div className="field">
-                  <label>Send To</label>
-                  <select value={reqToKid} onChange={(e) => setReqToKid(e.target.value)}>
-                    {siblings.map((id) => (
-                      <option key={id} value={id}>
-                        {data.kids[id]?.avatar} {data.kids[id]?.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div className="field">
-                <label>Amount (DB)</label>
-                <input
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={reqAmt}
-                  onChange={(e) => setReqAmt(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Note</label>
-                <input
-                  type="text"
-                  placeholder={reqModal === 'transfer' ? 'Why are you sharing?' : 'What is it for?'}
-                  value={reqNote}
-                  onChange={(e) => setReqNote(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button type="button" className="btn" onClick={() => setReqModal(null)}>
-                Cancel
-              </button>
-              <button type="button" className="btn btn-primary" onClick={submitKidRequest}>
-                Send Request
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {activeTicket && (
-        <div className="modal-backdrop" onClick={() => setActiveTicket(null)}>
-          <div
-            className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Active ticket ${activeTicket.rewardTitle}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h3 className="modal-title">🎟️ Active Reward Ticket</h3>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Close"
-                onClick={() => setActiveTicket(null)}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="modal-body" style={{ textAlign: 'center' }}>
-              <div className="banknote-card" style={{ textAlign: 'center', marginBottom: 12 }}>
-                <div style={{ fontSize: '3rem' }}>{activeTicket.rewardIcon}</div>
-                <div className="font-bold" style={{ fontSize: '1.35rem', marginTop: 6 }}>
-                  {activeTicket.rewardTitle}
-                </div>
-                <div className="banknote-label mt-2">
-                  Approved for {kid.name} · {formatDb(activeTicket.costDb)} paid
-                </div>
-              </div>
-              <p className="text-sm text-muted">
-                Show this golden pass to a parent when you&apos;re ready to redeem it!
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-primary btn-block"
-                onClick={() => setActiveTicket(null)}
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {wardrobeOpen && (
-        <div className="modal-backdrop" onClick={() => setWardrobeOpen(false)}>
-          <div
-            className="modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Mint Wardrobe: Banknote Themes and Avatar Frames"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h3 className="modal-title flex items-center gap-2">
-                <Palette size={18} aria-hidden="true" /> Mint Wardrobe
-              </h3>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Close"
-                onClick={() => setWardrobeOpen(false)}
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="font-bold text-sm mb-2">Banknote Foil Themes</div>
-              <div className="wardrobe-grid mb-3">
-                {cosmetics.themes.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    disabled={!t.unlocked}
-                    className={`wardrobe-tile ${activeFoil === t.id ? 'active' : ''} ${
-                      !t.unlocked ? 'locked' : ''
-                    }`}
-                    onClick={() => handleEquipCosmetic({ banknoteTheme: t.id })}
-                  >
-                    <div className={`wardrobe-swatch foil-${t.id}`} />
-                    <div className="font-bold text-xs">
-                      {t.icon} {t.name}
-                    </div>
-                    <div className="text-xs text-muted">
-                      {t.unlocked ? (activeFoil === t.id ? 'Equipped ✓' : 'Unlocked') : `🔒 ${t.unlockHint}`}
-                    </div>
-                  </button>
-                ))}
-              </div>
-
-              <div className="font-bold text-sm mb-2">Avatar Frames</div>
-              <div className="wardrobe-grid">
-                {cosmetics.frames.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    disabled={!f.unlocked}
-                    className={`wardrobe-tile ${activeFrame === f.id ? 'active' : ''} ${
-                      !f.unlocked ? 'locked' : ''
-                    }`}
-                    onClick={() => handleEquipCosmetic({ avatarFrame: f.id })}
-                  >
-                    <div className={`row-icon avatar-frame-${f.id}`} style={{ width: 34, height: 34 }}>
-                      {kid.avatar}
-                    </div>
-                    <div className="font-bold text-xs">
-                      {f.icon} {f.name}
-                    </div>
-                    <div className="text-xs text-muted">
-                      {f.unlocked ? (activeFrame === f.id ? 'Equipped ✓' : 'Unlocked') : `🔒 ${f.unlockHint}`}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-primary btn-block"
-                onClick={() => setWardrobeOpen(false)}
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <KidHomeModals
+        data={data}
+        kid={kid}
+        siblings={siblings}
+        goalModal={goalModal}
+        hasActiveGoal={Boolean(activeGoal)}
+        customTitle={customTitle}
+        customIcon={customIcon}
+        customTarget={customTarget}
+        customUsd={customUsd}
+        onChangeCustomTitle={setCustomTitle}
+        onChangeCustomIcon={setCustomIcon}
+        onChangeCustomTarget={setCustomTarget}
+        onChangeCustomUsd={setCustomUsd}
+        onCloseGoalModal={() => setGoalModal(false)}
+        onSaveCustomGoal={saveCustomGoal}
+        onClearGoal={clearGoal}
+        reqModal={reqModal}
+        reqToKid={reqToKid}
+        reqAmt={reqAmt}
+        reqNote={reqNote}
+        maxIouDb={maxIouDb}
+        currentAndPendingIouDb={currentAndPendingIouDb}
+        remainingIouHeadroom={remainingIouHeadroom}
+        onChangeReqToKid={setReqToKid}
+        onChangeReqAmt={setReqAmt}
+        onChangeReqNote={setReqNote}
+        onCloseReqModal={() => setReqModal(null)}
+        onSubmitKidRequest={submitKidRequest}
+        activeTicket={activeTicket}
+        onCloseActiveTicket={() => setActiveTicket(null)}
+        wardrobeOpen={wardrobeOpen}
+        cosmetics={cosmetics}
+        activeFoil={activeFoil}
+        activeFrame={activeFrame}
+        onCloseWardrobe={() => setWardrobeOpen(false)}
+        onEquipCosmetic={handleEquipCosmetic}
+      />
     </div>
   );
 }

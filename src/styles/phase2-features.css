@@ -1,32 +1,39 @@
-/* Phase 2A — Smart Economy, Central Bank Health, Family Quests, Goal Pricer & Seasonal Packs */
+/* Phase 2A & 2B — Smart Economy, Central Bank Health, Family Quests, Goal Pricer, Seasonal Packs & Photo Proof */
 
 .economy-panel {
-  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
-  background: var(--md-sys-color-surface-container-low, var(--surface));
-  border-radius: var(--md-sys-shape-lg, 18px);
-  padding: 16px;
-  margin-bottom: 16px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  border-radius: var(--md-sys-shape-lg);
+  padding: 14px;
+  margin-bottom: 14px;
+}
+
+@media (min-width: 600px) {
+  .economy-panel {
+    padding: 16px;
+    margin-bottom: 16px;
+  }
 }
 
 .economy-kid-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 12px;
+  gap: 10px;
   margin-top: 10px;
 }
 
 .economy-kid-card {
-  background: var(--md-sys-color-surface-container, var(--surface-2));
-  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
-  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-md);
   padding: 12px;
 }
 
 .economy-meter-wrap {
   position: relative;
   height: 10px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.22);
+  border-radius: var(--md-sys-shape-full);
+  background: var(--md-sys-color-surface-container-high);
   overflow: hidden;
   margin: 8px 0 6px;
 }
@@ -37,30 +44,30 @@
   bottom: 0;
   left: 50%;
   width: 20%;
-  background: rgba(16, 185, 129, 0.2);
-  border-left: 1px dashed rgba(16, 185, 129, 0.55);
-  border-right: 1px dashed rgba(16, 185, 129, 0.55);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent);
+  border-left: 1px dashed color-mix(in srgb, var(--md-sys-color-primary) 58%, transparent);
+  border-right: 1px dashed color-mix(in srgb, var(--md-sys-color-primary) 58%, transparent);
   pointer-events: none;
 }
 
 .economy-meter-fill {
   position: relative;
   height: 100%;
-  border-radius: 999px;
-  background: var(--emerald);
+  border-radius: var(--md-sys-shape-full);
+  background: var(--md-sys-color-primary);
   transition: width 220ms ease;
 }
 
 .economy-meter-fill.high {
-  background: var(--gold);
+  background: var(--md-sys-color-tertiary);
 }
 
 .economy-meter-fill.warning {
-  background: var(--danger);
+  background: var(--md-sys-color-error);
 }
 
 .economy-meter-fill.low {
-  background: var(--blue, #38bdf8);
+  background: var(--md-sys-color-info);
 }
 
 .economy-warning-item {
@@ -68,15 +75,16 @@
   align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  background: rgba(245, 158, 11, 0.08);
+  border-radius: var(--md-sys-shape-md);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-tertiary) 45%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-tertiary-container) 55%, var(--md-sys-color-surface-container-lowest));
+  color: var(--md-sys-color-on-surface);
   margin-top: 8px;
 }
 
 .economy-warning-item.critical {
-  border-color: rgba(244, 63, 94, 0.42);
-  background: rgba(244, 63, 94, 0.08);
+  border-color: color-mix(in srgb, var(--md-sys-color-error) 55%, transparent);
+  background: color-mix(in srgb, var(--md-sys-color-error-container) 65%, var(--md-sys-color-surface-container-lowest));
 }
 
 .graduation-row {
@@ -86,32 +94,32 @@
   gap: 10px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--md-sys-color-surface-container, var(--surface-2));
-  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
+  border-radius: var(--md-sys-shape-md);
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
   margin-top: 8px;
 }
 
 /* Weekly Co-Op Family Quest Card */
 .quest-card {
   position: relative;
-  border-radius: var(--md-sys-shape-lg, 18px);
-  border: 1px solid rgba(245, 158, 11, 0.38);
+  border-radius: var(--md-sys-shape-lg);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-tertiary) 45%, transparent);
   background: linear-gradient(
     135deg,
-    rgba(245, 158, 11, 0.1),
-    rgba(16, 185, 129, 0.06)
+    color-mix(in srgb, var(--md-sys-color-tertiary-container) 45%, var(--md-sys-color-surface-container-lowest)),
+    color-mix(in srgb, var(--md-sys-color-primary-container) 32%, var(--md-sys-color-surface-container-lowest))
   );
   padding: 14px 16px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .quest-card.completed {
-  border-color: rgba(16, 185, 129, 0.5);
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent);
   background: linear-gradient(
     135deg,
-    rgba(16, 185, 129, 0.16),
-    rgba(245, 158, 11, 0.12)
+    color-mix(in srgb, var(--md-sys-color-primary-container) 55%, var(--md-sys-color-surface-container-lowest)),
+    color-mix(in srgb, var(--md-sys-color-tertiary-container) 40%, var(--md-sys-color-surface-container-lowest))
   );
 }
 
@@ -124,9 +132,9 @@
 
 /* Guided Named Big Goal Pricer & Match Bar */
 .goal-pricer-box {
-  border-radius: 14px;
-  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
-  background: var(--md-sys-color-surface-container, var(--surface-2));
+  border-radius: var(--md-sys-shape-md);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
   padding: 12px;
   margin-bottom: 12px;
 }
@@ -145,20 +153,20 @@
   position: relative;
   display: flex;
   height: 12px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.22);
+  border-radius: var(--md-sys-shape-full);
+  background: var(--md-sys-color-surface-container-high);
   overflow: hidden;
 }
 
 .goal-match-fill-kid {
   height: 100%;
-  background: var(--gold);
+  background: var(--md-sys-color-tertiary);
   transition: width 220ms ease;
 }
 
 .goal-match-fill-parent {
   height: 100%;
-  background: var(--emerald);
+  background: var(--md-sys-color-primary);
   transition: width 220ms ease;
 }
 
@@ -171,9 +179,9 @@
 }
 
 .seasonal-pack-card {
-  border: 1px solid var(--md-sys-color-outline-variant, var(--border));
-  background: var(--md-sys-color-surface-container, var(--surface-2));
-  border-radius: 12px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low);
+  border-radius: var(--md-sys-shape-md);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -188,45 +196,6 @@
   margin-bottom: 10px;
 }
 
-/* 4-tile Treasury KPI Strip (2x2 on phones, 4-across on tablet/desktop) */
-.treasury-kpi-strip {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.treasury-kpi-strip > :nth-child(n + 3) {
-  border-top: 1px solid var(--md-sys-color-outline-variant, var(--border));
-}
-
-@media (min-width: 600px) {
-  .treasury-kpi-strip {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .treasury-kpi-strip > :nth-child(n + 3) {
-    border-top: none;
-  }
-}
-
-/* Clickable KPI button */
-button.treasury-kpi {
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-  width: 100%;
-  background: transparent;
-  border: none;
-  border-left: 1px solid var(--md-sys-color-outline-variant, var(--border));
-  transition: background 150ms ease;
-}
-
-button.treasury-kpi:hover {
-  background: var(--md-sys-color-surface-container-high, rgba(16, 185, 129, 0.08));
-}
-
-.kpi-value.danger {
-  color: var(--danger);
-}
-
 /* Phase 2B — Photo Proof Uploader & Lightbox */
 .photo-upload-btn {
   display: inline-flex;
@@ -234,14 +203,21 @@ button.treasury-kpi:hover {
   justify-content: center;
   gap: 8px;
   width: 100%;
+  min-height: 46px;
   padding: 12px 14px;
-  border-radius: 14px;
-  border: 1.5px dashed var(--md-sys-color-outline, var(--border));
-  background: var(--md-sys-color-surface-container, var(--surface-2));
-  color: var(--md-sys-color-on-surface, var(--text));
+  border-radius: var(--md-sys-shape-md);
+  border: 1.5px dashed var(--md-sys-color-outline);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
   font-weight: 600;
   font-size: 0.88rem;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.photo-upload-btn:hover {
+  background: var(--md-sys-color-surface-container);
+  border-color: var(--md-sys-color-primary);
 }
 
 .photo-upload-btn input[type='file'] {
@@ -253,7 +229,7 @@ button.treasury-kpi:hover {
   width: 100%;
   max-height: 360px;
   object-fit: contain;
-  border-radius: 14px;
-  background: rgba(15, 23, 42, 0.12);
+  border-radius: var(--md-sys-shape-md);
+  background: var(--md-sys-color-surface-container-high);
   display: block;
 }

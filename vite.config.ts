@@ -59,7 +59,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/(firebasedatabase\.app|.*\.firebaseio\.com|identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com|firebaseappcheck\.googleapis\.com|www\.google\.com\/recaptcha)/i,
+            urlPattern: /^https:\/\/(firebasedatabase\.app|.*\.firebaseio\.com|identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com|firebaseappcheck\.googleapis\.com|firebasestorage\.googleapis\.com|.*\.cloudfunctions\.net|.*\.run\.app|www\.google\.com\/recaptcha)/i,
             handler: 'NetworkOnly'
           },
           {
@@ -86,6 +86,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
           firebase: ['firebase/app', 'firebase/auth', 'firebase/database', 'firebase/app-check']
         }
       }

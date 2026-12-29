@@ -8,6 +8,7 @@ import { useToast } from '../../context/ToastContext';
 import { fireConfetti } from '../../utils/celebrate';
 import { compressProofPhoto, PHOTO_PROOF_RETENTION_DAYS, type CompressedPhotoResult } from '../../utils/imageCompress';
 import { isSpeechSupported, speakText } from '../../utils/speech';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { ROUTINE_SLOT_META, RoutineRunnerModal } from './RoutineRunnerModal';
 import { MysteryBountyCard } from '../shared/MysteryBountyCard';
 
@@ -60,6 +61,10 @@ export function KidChoresView({ data, kidId, adapter }: KidChoresViewProps) {
   const [busy, setBusy] = useState(false);
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean[]>>({});
   const [activeRoutine, setActiveRoutine] = useState<RoutineSlot | null>(null);
+
+  useEscapeKey(() => {
+    if (submitTarget) setSubmitTarget(null);
+  }, Boolean(submitTarget));
 
   const kid = data.kids[kidId];
   const isJunior = kid?.uiMode === 'junior';

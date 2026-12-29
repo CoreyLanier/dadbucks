@@ -63,3 +63,14 @@ We use a **2-tier Guided Loop**:
 - [x] `GAME-04` Weekend Mystery Bounties ("Golden Envelope" — `MysteryBountyCard`, `MYSTERY_BOUNTY_DECK`, sealed-until-revealed bounty flow).
 - [x] `KID-06` Unlockable Banknote Foil Themes (5) & Avatar Frames (5) earned from milestones (`Mint Wardrobe` + `phase3-features.css`).
 - [x] `UI-03` 3-Step Family Setup Wizard for friend/family rooms (`AuthGate` stepper, Room Code generator, per-kid Age UI Mode & starter quest toggle).
+
+## Phase 4 — Polish, Accessibility, Code Splitting & Blaze Hardening ✅ Complete
+- **Wave 4A — Intense UI / UX, Mobile Density & Accessibility Review:**
+  - [x] Mobile-first (`390×844`) above-the-fold hierarchy on `ParentDashboard` (Approval Inbox prioritized when items are waiting) & `KidHomeView` (`.events-grid` + progressive 24-badge disclosure).
+  - [x] Light & Dark theme + 6-accent contrast pass across all Phase 2–3 surfaces (per-foil banknote token contrast, M3 `color-mix()` tokens, undefined CSS variable cleanup).
+  - [x] Touch targets (`>= 44px`, `>= 48px` in Junior Mode), `role="progressbar"` ARIA meters, `aria-pressed` states, and `Escape` modal dismissal across views.
+  - [x] Consolidated duplicate bottom-sheet, nav safe-area, and 4-tile Treasury KPI strip CSS rules.
+- **Wave 4B — Modular File Decomposition, `React.lazy` Splitting & Blaze Callables:**
+  - [x] Decomposed monolithic domain, service, and UI files into focused modules (`src/engine/mutations/*`, `src/services/firebase/*`, `ParentDashboard` sub-views, `RoomSettingsModal` 4-tab modules, `KidHomeModals`, `AuthGate` wizard modules).
+  - [x] Added `React.lazy` + `<Suspense>` route/modal code splitting and Vite vendor chunking (eliminating `> 500 kB` chunk warnings while preserving Workbox offline PWA precaching).
+  - [x] Hardened Blaze Cloud Functions V2 atomic parent callables (`atomicResolveChoreClaim`, `atomicBatchApproveClaims`, `atomicResolveRedemption`, `atomicResolveKidRequest` with server-side streak/shield/badge/alert updates & `undefined` stripping) and wired `BlazeCallableClient` into `FirebaseRoomAdapter` with automatic Spark/offline fallback.

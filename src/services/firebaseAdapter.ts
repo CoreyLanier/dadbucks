@@ -9,7 +9,6 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
-  signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -28,12 +27,11 @@ import {
   type Unsubscribe
 } from 'firebase/database';
 import {
+  ENABLE_BLAZE_CALLABLES,
   RECAPTCHA_SITE_KEY,
   firebaseConfig,
   isFirebaseConfigured
 } from '../config/firebase';
-import { FAMILY_QUEST_PRESETS, STARTER_CHORES, STARTER_REWARDS } from '../data/starterTemplates';
-import { getRoomWeekKey } from '../engine/chores';
 import {
   buildAddKidMutation,
   buildAddManualLedgerEntryMutation,
@@ -74,10 +72,7 @@ import {
   type MysteryBountyInput,
   type PhotoProofPayload
 } from '../engine/mutations';
-import { PHOTO_PROOF_RETENTION_MS } from '../utils/imageCompress';
-import { registerDevicePushToken } from './pushService';
 import {
-  defaultSettings,
   generateId,
   normalizeRoomData,
   sanitizeRoomId,
@@ -86,7 +81,6 @@ import {
 import type {
   AlertEvent,
   ApprovedKidDevice,
-  ApprovedParent,
   AvatarFrameId,
   BanknoteThemeId,
   Chore,
@@ -98,13 +92,10 @@ import type {
   LedgerEntryType,
   MysteryBounty,
   ParentAccessState,
-  ParentProfileRecord,
   PendingDevice,
-  PendingParent,
   RewardItem,
   Role,
   RoomData,
-  RoomDocument,
   RoomSettings,
   SessionState
 } from '../types/dadbucks';
@@ -114,6 +105,23 @@ import type {
   RoomDataAdapter,
   SyncStatus
 } from './dataAdapter';
+import { BlazeCallableClient } from './firebase/blazeCallables';
+import {
+  runCoParentRequestFlow,
+  runKidDevicePairingFlow,
+  subscribeDevicesFlow,
+  subscribeParentsFlow
+} from './firebase/firebaseAccessPairing';
+import {
+  buildCloudSnapshotUpdates,
+  buildInitialRoomDocument,
+  buildPrunedAlertUpdates,
+  isPermissionDeniedError,
+  parseRoomBackupJson,
+  serializeRoomBackupJson,
+  summarizeUpdates,
+  uploadProofPhotoToStorage
+} from './firebase/firebaseHelpers';
 import {
   cacheRoomData,
   enqueueMutation,
@@ -122,31 +130,10 @@ import {
   removeQueuedMutation,
   updateQueuedMutation
 } from './offlineStore';
+import { registerDevicePushToken } from './pushService';
 
-function summarizeUpdates(updates: Record<string, unknown>): string {
-  const keys = Object.keys(updates);
-  if (keys.some((k) => k.startsWith('data/choreClaims/'))) return 'Chore update';
-  if (keys.some((k) => k.startsWith('data/chores/'))) return 'Chore edit';
-  if (keys.some((k) => k.startsWith('data/redemptions/'))) return 'Reward redemption';
-  if (keys.some((k) => k.startsWith('data/rewards/'))) return 'Reward edit';
-  if (keys.some((k) => k.startsWith('data/requests/'))) return 'Transfer / IOU request';
-  if (keys.some((k) => k.startsWith('data/ledger/'))) return 'Balance adjustment';
-  if (keys.some((k) => k.startsWith('data/settings'))) return 'Room settings';
-  if (keys.some((k) => k.startsWith('data/kids/'))) return 'Kid profile update';
-  if (keys.some((k) => k.startsWith('snapshots/'))) return 'Cloud snapshot';
-  return 'Room update';
-}
-
-const MAX_SNAPSHOTS = 10;
-const MAX_ALERTS = 50;
-
-function isPermissionDeniedError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code)
-      : '';
-  return /permission[_ -]?denied/i.test(msg) || /permission[_ -]?denied/i.test(code);
+export interface FirebaseRoomAdapterOptions {
+  enableBlazeCallables?: boolean;
 }
 
 export class FirebaseRoomAdapter implements RoomDataAdapter {
@@ -167,6 +154,13 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   private authStatus: DiagnosticsInfo['auth'] = 'init';
   private lastError: string | null = null;
   private pendingQueueCount = 0;
+  private readonly blazeCallables: BlazeCallableClient;
+
+  constructor(options?: FirebaseRoomAdapterOptions) {
+    this.blazeCallables = new BlazeCallableClient(
+      options?.enableBlazeCallables ?? ENABLE_BLAZE_CALLABLES
+    );
+  }
 
   private ensureInit(): { auth: Auth; db: Database } {
     if (!isFirebaseConfigured()) {
@@ -370,33 +364,6 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     this.pendingQueueCount = (await listQueuedMutations(this.roomId)).length;
   }
 
-  private alertUpdate(alert: Omit<AlertEvent, 'id' | 'createdAt'>): Record<string, unknown> {
-    const id = generateId('alert');
-    const newAlert = stripUndefined({
-      ...alert,
-      id,
-      createdAt: Date.now(),
-      fromUid: this.uid ?? undefined
-    }) as AlertEvent;
-    const updates: Record<string, unknown> = {
-      [`alerts/${id}`]: newAlert
-    };
-    // Only parent accounts are permitted to prune existing alert nodes in RTDB rules.
-    if (this.role === 'parent') {
-      const nextAlerts: Record<string, AlertEvent> = {
-        ...this.cachedAlerts,
-        [id]: newAlert
-      };
-      const sorted = Object.values(nextAlerts).sort((a, b) => b.createdAt - a.createdAt);
-      for (const stale of sorted.slice(MAX_ALERTS)) {
-        updates[`alerts/${stale.id}`] = null;
-        delete nextAlerts[stale.id];
-      }
-      this.cachedAlerts = nextAlerts;
-    }
-    return updates;
-  }
-
   async createRoom(input: CreateRoomInput): Promise<SessionState> {
     const cleanId = sanitizeRoomId(input.roomId);
     if (cleanId.length < 3) throw new Error('Room ID must be at least 3 letters or numbers.');
@@ -412,88 +379,7 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
       if (!isPermissionDeniedError(err)) throw err;
     }
 
-    const kids: RoomData['kids'] = {};
-    const kidOrder: string[] = [];
-
-    for (const k of input.kids) {
-      const kidId = generateId('kid');
-      kidOrder.push(kidId);
-      kids[kidId] = {
-        id: kidId,
-        name: k.name.trim(),
-        avatar: k.avatar,
-        color: k.color,
-        uiMode: k.uiMode === 'junior' ? 'junior' : 'standard',
-        streakCurrent: 0,
-        streakBest: 0,
-        badges: {}
-      };
-    }
-
-    const nowMs = Date.now();
-    const chores: RoomData['chores'] = {};
-    const rewards: RoomData['rewards'] = {};
-    if (input.includeStarterPack) {
-      STARTER_CHORES.forEach((tpl, idx) => {
-        const id = `chore_${idx + 1}`;
-        const { starterKidSlot, ...choreFields } = tpl;
-        const targetKidId =
-          choreFields.assignmentType === 'specific'
-            ? kidOrder[starterKidSlot ?? 0] ?? kidOrder[0]
-            : undefined;
-        chores[id] = {
-          ...choreFields,
-          id,
-          assignedKidIds: targetKidId ? [targetKidId] : [],
-          archived: false,
-          createdAt: nowMs - (STARTER_CHORES.length - idx) * 1000
-        };
-      });
-      STARTER_REWARDS.forEach((tpl, idx) => {
-        const id = `rew_${idx + 1}`;
-        rewards[id] = {
-          ...tpl,
-          id,
-          active: true,
-          createdAt: nowMs - (STARTER_REWARDS.length - idx) * 1000
-        };
-      });
-    }
-
-    const ownerLabel = (email ? email.split('@')[0] : 'Room Owner').slice(0, 60) || 'Room Owner';
-    const doc: RoomDocument = {
-      updatedAt: nowMs,
-      ownerUid: uid,
-      parentUids: { [uid]: true },
-      parentProfiles: {
-        [uid]: {
-          email: (email ?? '').trim().slice(0, 120),
-          label: ownerLabel,
-          approvedAt: nowMs
-        }
-      },
-      data: normalizeRoomData({
-        settings: defaultSettings({
-          familyName: input.familyName.trim() || 'My Family',
-          roomIcon: input.roomIcon,
-          accentColor: input.accentColor,
-          timeZone: input.timeZone
-        }),
-        kidOrder,
-        kids,
-        chores,
-        rewards,
-        familyQuest: input.includeStarterQuest
-          ? {
-              id: 'quest_starter',
-              weekKey: getRoomWeekKey(nowMs, input.timeZone),
-              ...FAMILY_QUEST_PRESETS[0],
-              createdAt: nowMs
-            }
-          : undefined
-      })
-    };
-
+    const { doc, ownerLabel } = buildInitialRoomDocument(input, uid, email);
     const payload = stripUndefined(doc);
 
     try {
@@ -549,60 +435,23 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     onApproved: (session: SessionState) => void,
     onError: (message: string) => void
   ): Promise<() => void> {
-    const cleanId = sanitizeRoomId(roomId);
-    if (cleanId.length < 3) throw new Error('Enter a valid Room ID.');
-    const cleanLabel = label.trim().slice(0, 60) || 'Kid device';
-
     const { auth, db } = this.ensureInit();
-    await auth.authStateReady();
-    // Ensure anonymous session for kid device pairing (never overwrites a signed-in parent accidentally)
-    let uid: string;
-    if (auth.currentUser && auth.currentUser.isAnonymous) {
-      uid = auth.currentUser.uid;
-    } else if (auth.currentUser && !auth.currentUser.isAnonymous) {
-      throw new Error('You are signed in as a parent on this browser. Sign out first to pair it as a kid device.');
-    } else {
-      const cred = await signInAnonymously(auth);
-      uid = cred.user.uid;
-    }
-    this.uid = uid;
-    this.authStatus = 'ok';
-
-    // Check if already approved
-    const existing = await get(ref(db, `${this.roomPath(cleanId)}/kidUids/${uid}`));
-    if (existing.exists()) {
-      const val = existing.val() as { kidId: string };
-      this.roomId = cleanId;
-      this.role = 'kid';
-      onApproved({ mode: 'firebase', roomId: cleanId, role: 'kid', kidId: val.kidId });
-      return () => {};
-    }
-
-    // Submit pending pairing request (only writable for own UID when not already created)
-    const pendingSnap = await get(ref(db, `${this.roomPath(cleanId)}/pendingDevices/${uid}`));
-    if (!pendingSnap.exists()) {
-      await set(ref(db, `${this.roomPath(cleanId)}/pendingDevices/${uid}`), {
-        label: cleanLabel,
-        createdAt: Date.now()
-      });
-    }
-
-    const unsub = onValue(
-      ref(db, `${this.roomPath(cleanId)}/kidUids/${uid}`),
-      (snap) => {
-        if (snap.exists()) {
-          const val = snap.val() as { kidId?: string };
-          if (val?.kidId) {
-            this.roomId = cleanId;
-            this.role = 'kid';
-            unsub();
-            onApproved({ mode: 'firebase', roomId: cleanId, role: 'kid', kidId: val.kidId });
-          }
-        }
+    return runKidDevicePairingFlow({
+      roomId,
+      label,
+      auth,
+      db,
+      onUidResolved: (uid) => {
+        this.uid = uid;
+        this.authStatus = 'ok';
       },
-      (err) => onError(err.message)
-    );
-    return unsub;
+      onRoomApproved: (cleanId, session) => {
+        this.roomId = cleanId;
+        this.role = 'kid';
+        onApproved(session);
+      },
+      onError
+    });
   }
 
   async requestCoParentAccess(
@@ -611,88 +460,17 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     onApproved: (session: SessionState) => void,
     onError: (message: string) => void
   ): Promise<() => void> {
-    const cleanId = sanitizeRoomId(roomId);
-    if (cleanId.length < 3) throw new Error('Enter a valid Room ID.');
-
     const { uid, email, db } = await this.ensureParentSignedIn();
-    const fallbackLabel = email ? email.split('@')[0] : 'Co-Parent';
-    const cleanLabel = label.trim().slice(0, 60) || fallbackLabel.slice(0, 60) || 'Co-Parent';
-
-    // Check if this parent account already has access
-    let existingParent;
-    try {
-      existingParent = await get(ref(db, `${this.roomPath(cleanId)}/parentUids/${uid}`));
-    } catch (err) {
-      if (isPermissionDeniedError(err)) {
-        throw new Error(
-          `Permission denied checking access for room "${cleanId}". Make sure the latest database.rules.json is published.`
-        );
-      }
-      throw err;
-    }
-    if (existingParent.exists() && existingParent.val() === true) {
-      const session = await this.openRoomAsParent(cleanId);
-      onApproved(session);
-      return () => {};
-    }
-
-    // Submit pending co-parent request if not already pending
-    let pendingSnap;
-    try {
-      pendingSnap = await get(ref(db, `${this.roomPath(cleanId)}/pendingParents/${uid}`));
-    } catch (err) {
-      if (isPermissionDeniedError(err)) {
-        throw new Error(
-          `Permission denied requesting co-parent access to room "${cleanId}". Make sure the latest database.rules.json is published.`
-        );
-      }
-      throw err;
-    }
-
-    if (!pendingSnap.exists()) {
-      try {
-        await set(ref(db, `${this.roomPath(cleanId)}/pendingParents/${uid}`), {
-          email: (email ?? '').trim().slice(0, 120),
-          label: cleanLabel,
-          createdAt: Date.now()
-        });
-      } catch (err) {
-        if (isPermissionDeniedError(err)) {
-          throw new Error(
-            `Room "${cleanId}" was not found or cannot accept co-parent requests. Double-check the Room ID with the room owner.`
-          );
-        }
-        throw err;
-      }
-    }
-
-    let resolved = false;
-    const unsub = onValue(
-      ref(db, `${this.roomPath(cleanId)}/parentUids/${uid}`),
-      (snap) => {
-        if (resolved) return;
-        if (snap.exists() && snap.val() === true) {
-          resolved = true;
-          unsub();
-          void this.openRoomAsParent(cleanId)
-            .then((session) => onApproved(session))
-            .catch((err) => onError(err instanceof Error ? err.message : String(err)));
-        }
-      },
-      (err) => {
-        if (resolved) return;
-        if (isPermissionDeniedError(err)) {
-          onError(`Permission denied watching co-parent approval for room "${cleanId}".`);
-        } else {
-          onError(err.message);
-        }
-      }
-    );
-
-    return () => {
-      resolved = true;
-      unsub();
-    };
+    return runCoParentRequestFlow({
+      roomId,
+      label,
+      uid,
+      email,
+      db,
+      openRoomAsParent: (cleanId) => this.openRoomAsParent(cleanId),
+      onApproved,
+      onError
+    });
   }
 
   async cancelCoParentRequest(roomId: string): Promise<void> {
@@ -727,104 +505,17 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   }
 
   subscribeParents(onUpdate: (state: ParentAccessState) => void): () => void {
-    let ownerUid: string | null = null;
-    let currentUid: string | null = null;
-    let parentUids: Record<string, boolean> = {};
-    let profiles: Record<string, ParentProfileRecord> = {};
-    let pending: PendingParent[] = [];
-    let pendingUnsub: Unsubscribe | null = null;
-    const unsubs: Unsubscribe[] = [];
-    let cancelled = false;
-
-    const emit = () => {
-      const uids = new Set<string>(Object.keys(parentUids).filter((id) => parentUids[id] === true));
-      if (ownerUid) uids.add(ownerUid);
-      const approved: ApprovedParent[] = Array.from(uids)
-        .map((uid) => {
-          const prof = profiles[uid];
-          const isOwner = ownerUid === uid;
-          return {
-            uid,
-            email: prof?.email || undefined,
-            label: prof?.label || (isOwner ? 'Room Owner' : 'Co-Parent'),
-            isOwner,
-            approvedAt: prof?.approvedAt
-          };
-        })
-        .sort((a, b) => {
-          if (a.isOwner !== b.isOwner) return a.isOwner ? -1 : 1;
-          return (a.approvedAt ?? 0) - (b.approvedAt ?? 0);
-        });
-
-      onUpdate({
-        ownerUid,
-        currentUid,
-        isOwner: Boolean(ownerUid && currentUid && ownerUid === currentUid),
-        pending: ownerUid === currentUid ? pending : [],
-        approved
-      });
-    };
-
-    void (async () => {
-      try {
-        const { uid, db } = await this.ensureParentSignedIn();
-        if (cancelled) return;
-        currentUid = uid;
-
-        unsubs.push(
-          onValue(ref(db, `${this.roomPath()}/ownerUid`), (snap) => {
-            ownerUid = snap.exists() ? String(snap.val()) : null;
-            this.ownerUid = ownerUid;
-            if (ownerUid && ownerUid === currentUid && !pendingUnsub) {
-              pendingUnsub = onValue(ref(db, `${this.roomPath()}/pendingParents`), (pSnap) => {
-                const raw =
-                  (pSnap.val() as Record<string, { email?: string; label: string; createdAt: number }>) ??
-                  {};
-                pending = Object.entries(raw)
-                  .map(([pUid, v]) => ({
-                    uid: pUid,
-                    email: v.email ?? '',
-                    label: v.label,
-                    createdAt: v.createdAt
-                  }))
-                  .sort((a, b) => b.createdAt - a.createdAt);
-                emit();
-              });
-            } else if ((!ownerUid || ownerUid !== currentUid) && pendingUnsub) {
-              pendingUnsub();
-              pendingUnsub = null;
-              pending = [];
-            }
-            emit();
-          })
-        );
-
-        unsubs.push(
-          onValue(ref(db, `${this.roomPath()}/parentUids`), (snap) => {
-            parentUids = (snap.val() as Record<string, boolean>) ?? {};
-            emit();
-          })
-        );
-
-        unsubs.push(
-          onValue(ref(db, `${this.roomPath()}/parentProfiles`), (snap) => {
-            profiles = (snap.val() as Record<string, ParentProfileRecord>) ?? {};
-            if (currentUid && profiles[currentUid]?.label) {
-              this.currentParentLabel = profiles[currentUid].label;
-            }
-            emit();
-          })
-        );
-      } catch {
-        // Not signed in as parent
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (pendingUnsub) pendingUnsub();
-      for (const u of unsubs) u();
-    };
+    return subscribeParentsFlow({
+      roomPath: this.roomPath(),
+      ensureParentSignedIn: () => this.ensureParentSignedIn(),
+      onOwnerUidChange: (nextOwner) => {
+        this.ownerUid = nextOwner;
+      },
+      onCurrentParentLabelChange: (label) => {
+        this.currentParentLabel = label;
+      },
+      onUpdate
+    });
   }
 
   async approvePendingParent(uid: string, label: string, email?: string): Promise<void> {
@@ -881,46 +572,11 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   subscribeDevices(
     onUpdate: (pending: PendingDevice[], approved: ApprovedKidDevice[]) => void
   ): () => void {
-    let pending: PendingDevice[] = [];
-    let approved: ApprovedKidDevice[] = [];
-    const unsubs: Unsubscribe[] = [];
-    let cancelled = false;
-
-    void (async () => {
-      try {
-        const { db } = await this.ensureParentSignedIn();
-        if (cancelled) return;
-        unsubs.push(
-          onValue(ref(db, `${this.roomPath()}/pendingDevices`), (snap) => {
-            const raw = (snap.val() as Record<string, { label: string; createdAt: number }>) ?? {};
-            pending = Object.entries(raw)
-              .map(([uid, v]) => ({ uid, label: v.label, createdAt: v.createdAt }))
-              .sort((a, b) => b.createdAt - a.createdAt);
-            onUpdate(pending, approved);
-          })
-        );
-        unsubs.push(
-          onValue(ref(db, `${this.roomPath()}/kidUids`), (snap) => {
-            const raw =
-              (snap.val() as Record<string, { kidId: string; label?: string; approvedAt?: number }>) ?? {};
-            approved = Object.entries(raw).map(([uid, v]) => ({
-              uid,
-              kidId: v.kidId,
-              label: v.label,
-              approvedAt: v.approvedAt
-            }));
-            onUpdate(pending, approved);
-          })
-        );
-      } catch {
-        // Not signed in as parent
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      for (const u of unsubs) u();
-    };
+    return subscribeDevicesFlow({
+      roomPath: this.roomPath(),
+      ensureParentSignedIn: () => this.ensureParentSignedIn(),
+      onUpdate
+    });
   }
 
   async approvePendingDevice(uid: string, kidId: string, label: string): Promise<void> {
@@ -1021,7 +677,14 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   private async commitPlan<T>(plan: MutationPlan<T>): Promise<T> {
     const updates: Record<string, unknown> = { ...plan.rtdbUpdates };
     if (plan.alert) {
-      Object.assign(updates, this.alertUpdate(plan.alert));
+      const pruned = buildPrunedAlertUpdates(
+        plan.alert,
+        this.role,
+        this.uid,
+        this.cachedAlerts
+      );
+      this.cachedAlerts = pruned.nextCachedAlerts;
+      Object.assign(updates, pruned.updates);
     }
     await this.applyUpdate(updates);
     this.cachedData = plan.nextData;
@@ -1115,30 +778,8 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     _dataUrl: string
   ): Promise<PhotoProofPayload> {
     if (!this.roomId) throw new Error('Room is not connected.');
-    const app = this.app;
-    if (!app) throw new Error('Firebase app is not initialized.');
-    const storageMod = await import('firebase/storage');
-    const storage = storageMod.getStorage(app);
-    const nowMs = Date.now();
-    const expiresAt = nowMs + PHOTO_PROOF_RETENTION_MS;
-    const safeChore = choreId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'chore';
-    const safeKid = kidId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'kid';
-    const path = `rooms/${this.roomId}/proofs/${safeKid}_${safeChore}_${nowMs}.jpg`;
-    const storageRef = storageMod.ref(storage, path);
-    const snap = await storageMod.uploadBytes(storageRef, blob, {
-      contentType: 'image/jpeg',
-      customMetadata: {
-        roomId: this.roomId,
-        kidId: safeKid,
-        expiresAt: String(expiresAt)
-      }
-    });
-    const photoUrl = await storageMod.getDownloadURL(snap.ref);
-    return {
-      photoUrl,
-      photoStoragePath: path,
-      photoExpiresAt: expiresAt
-    };
+    if (!this.app) throw new Error('Firebase app is not initialized.');
+    return uploadProofPhotoToStorage(this.app, this.roomId, choreId, kidId, blob);
   }
 
   async enableBackgroundPush(
@@ -1173,24 +814,72 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     action: 'approve' | 'reject',
     options?: { awardedDb?: number; feedback?: string }
   ): Promise<{ newBadges: string[] }> {
-    return this.commitPlan(
-      buildResolveChoreClaimMutation(
-        this.getData(),
-        claimId,
-        action,
-        options,
-        Date.now(),
-        this.currentActor()
-      )
+    const nowMs = Date.now();
+    const plan = buildResolveChoreClaimMutation(
+      this.getData(),
+      claimId,
+      action,
+      options,
+      nowMs,
+      this.currentActor()
     );
+    const awardedDb = plan.nextData.choreClaims[claimId]?.awardedDb;
+    const callableRes = await this.blazeCallables.tryInvoke<
+      {
+        roomId: string;
+        claimId: string;
+        action: 'approve' | 'reject';
+        awardedDb?: number;
+        feedback?: string;
+        suggestedBadges?: string[];
+      },
+      { ok: boolean; newBadges?: string[] }
+    >(this.app, 'atomicResolveChoreClaim', {
+      roomId: this.roomId,
+      claimId,
+      action,
+      awardedDb,
+      feedback: options?.feedback,
+      suggestedBadges: plan.result.newBadges
+    });
+    if (callableRes.handled) {
+      this.cachedData = plan.nextData;
+      return { newBadges: callableRes.data.newBadges ?? plan.result.newBadges };
+    }
+    return this.commitPlan(plan);
   }
 
   async batchApproveClaims(
     claimIds: string[]
   ): Promise<{ approvedCount: number; totalDb: number; newBadgesCount: number }> {
-    return this.commitPlan(
-      buildBatchApproveClaimsMutation(this.getData(), claimIds, this.currentActor())
-    );
+    const current = this.getData();
+    const nowMs = Date.now();
+    const plan = buildBatchApproveClaimsMutation(current, claimIds, this.currentActor(), nowMs);
+    if (plan.result.approvedCount === 0) return plan.result;
+
+    const items = claimIds
+      .filter((id) => current.choreClaims[id]?.status === 'pending_approval')
+      .map((id) => ({
+        claimId: id,
+        awardedDb: plan.nextData.choreClaims[id]?.awardedDb
+      }));
+
+    const callableRes = await this.blazeCallables.tryInvoke<
+      { roomId: string; items: Array<{ claimId: string; awardedDb?: number }> },
+      { ok: boolean; approvedCount: number; totalDb: number; newBadgesCount: number }
+    >(this.app, 'atomicBatchApproveClaims', {
+      roomId: this.roomId,
+      items
+    });
+    if (callableRes.handled) {
+      this.cachedData = plan.nextData;
+      return {
+        approvedCount: callableRes.data.approvedCount,
+        totalDb: callableRes.data.totalDb,
+        newBadgesCount: callableRes.data.newBadgesCount
+      };
+    }
+    return this.commitPlan(plan);
   }
 
   async undoPendingChoreClaim(claimId: string, kidId: string): Promise<void> {
@@ -1239,16 +928,33 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     action: 'approve' | 'fulfill' | 'decline',
     parentNote?: string
   ): Promise<void> {
-    await this.commitPlan(
-      buildResolveRedemptionMutation(
-        this.getData(),
-        redemptionId,
-        action,
-        parentNote,
-        Date.now(),
-        this.currentActor()
-      )
+    const plan = buildResolveRedemptionMutation(
+      this.getData(),
+      redemptionId,
+      action,
+      parentNote,
+      Date.now(),
+      this.currentActor()
     );
+    const callableRes = await this.blazeCallables.tryInvoke<
+      {
+        roomId: string;
+        redemptionId: string;
+        action: 'approve' | 'fulfill' | 'decline';
+        parentNote?: string;
+      },
+      { ok: boolean; debited: boolean }
+    >(this.app, 'atomicResolveRedemption', {
+      roomId: this.roomId,
+      redemptionId,
+      action,
+      parentNote
+    });
+    if (callableRes.handled) {
+      this.cachedData = plan.nextData;
+      return;
+    }
+    await this.commitPlan(plan);
   }
 
   async addManualLedgerEntry(input: {
@@ -1292,16 +998,33 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     action: 'approve' | 'decline',
     parentNote?: string
   ): Promise<void> {
-    await this.commitPlan(
-      buildResolveKidRequestMutation(
-        this.getData(),
-        requestId,
-        action,
-        parentNote,
-        Date.now(),
-        this.currentActor()
-      )
+    const plan = buildResolveKidRequestMutation(
+      this.getData(),
+      requestId,
+      action,
+      parentNote,
+      Date.now(),
+      this.currentActor()
     );
+    const callableRes = await this.blazeCallables.tryInvoke<
+      {
+        roomId: string;
+        requestId: string;
+        action: 'approve' | 'decline';
+        parentNote?: string;
+      },
+      { ok: boolean }
+    >(this.app, 'atomicResolveKidRequest', {
+      roomId: this.roomId,
+      requestId,
+      action,
+      parentNote
+    });
+    if (callableRes.handled) {
+      this.cachedData = plan.nextData;
+      return;
+    }
+    await this.commitPlan(plan);
   }
 
   async setKidGoal(
@@ -1357,22 +1080,12 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     label: string,
     trigger: CloudSnapshot['trigger'] = 'manual'
   ): Promise<CloudSnapshot> {
-    const d = this.getData();
-    const id = generateId('snap');
-    const snap: CloudSnapshot = {
-      id,
-      createdAt: Date.now(),
-      label: label.trim() || 'Snapshot',
-      trigger,
-      summary: `${d.kidOrder.length} kids · ${Object.keys(d.chores).length} chores · ${Object.keys(d.rewards).length} rewards`,
-      data: structuredClone(d)
-    };
-    const nextSnaps = { ...this.cachedSnapshots, [id]: snap };
-    const sorted = Object.values(nextSnaps).sort((a, b) => b.createdAt - a.createdAt);
-    const updates: Record<string, unknown> = { [`snapshots/${id}`]: snap };
-    for (const stale of sorted.slice(MAX_SNAPSHOTS)) {
-      updates[`snapshots/${stale.id}`] = null;
-    }
+    const { snap, updates } = buildCloudSnapshotUpdates(
+      this.getData(),
+      this.cachedSnapshots,
+      label,
+      trigger
+    );
     await this.applyUpdate(updates);
     return snap;
   }
@@ -1383,31 +1096,18 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     await this.saveCloudSnapshot('Before Restore Safety Backup', 'pre_restore');
     await this.applyUpdate({
       updatedAt: Date.now(),
-      'data': normalizeRoomData(target.data)
+      data: normalizeRoomData(target.data)
     });
   }
 
   async exportRoomJson(): Promise<string> {
-    return JSON.stringify(
-      {
-        app: 'dadbucks',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        data: this.getData()
-      },
-      null,
-      2
-    );
+    return serializeRoomBackupJson(this.getData());
   }
 
   async importRoomJson(jsonText: string): Promise<void> {
-    const parsed = JSON.parse(jsonText) as { data?: RoomData } & Partial<RoomData>;
-    const rawData = parsed.data ?? parsed;
-    if (!rawData || typeof rawData !== 'object' || !rawData.kids) {
-      throw new Error('Invalid Dadbucks backup JSON.');
-    }
+    const normalized = parseRoomBackupJson(jsonText);
     await this.saveCloudSnapshot('Before JSON Import Backup', 'pre_import');
-    await this.applyUpdate({ updatedAt: Date.now(), data: normalizeRoomData(rawData) });
+    await this.applyUpdate({ updatedAt: Date.now(), data: normalized });
   }
 
   getDiagnostics(): DiagnosticsInfo {

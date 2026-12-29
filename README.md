@@ -18,7 +18,7 @@ A mobile-first Progressive Web App (PWA) for managing family chores, deadlines, 
   - **Co-Parents** sign in with their own Google or Email/Password account, request access to an existing Room ID from **Parent Open**, and are approved or revoked by the room owner (`ownerUid`) in **Room Settings → Co-Parents**.
   - **Kids** never enter a room password — they submit a pairing request from the **Kid Device** tab (using Firebase Anonymous Auth), and any approved parent pairs the device to the right child profile in **Room Settings → Kid Devices** (and can revoke it anytime).
 - **Persistent Unread Alerts & Browser Notifications:** Unread alert badges persist across page reloads per room and role/child, with live in-app toasts, confetti celebrations, and optional browser notifications (no paid push backend required).
-- **Kid Motivation:** Savings Goals (pin any store reward or create a custom goal), Streaks, 11 unlockable Badges, Confetti celebrations, and Family Leaderboard (chore counts & streaks by default; balances hidden unless enabled in Room Settings).
+- **Kid Motivation & Rituals:** Guided Named Big Goals (`12 DB/$1` & `10 DB/$1` + Goal-Locked Parent Savings Match), Streak Shields & Vacation Pause, 24 unlockable Badges, 5 Banknote Foil Themes & 5 Avatar Frames (`Mint Wardrobe`), Weekly Co-Op Family Quests, Weekend Mystery Bounties (`Golden Envelope`), and 60-second Sunday Family Mint Reviews.
 - **Dark / Light Theme + Custom Room Accent Color + Offline PWA + Cloud Snapshots & JSON Backup/Restore.**
 - **Built-in Interactive Demo Mode:** Click **Try Interactive Demo** on the sign-in screen to test Parent and Kid views immediately with zero Firebase setup.
 
@@ -76,21 +76,27 @@ npm run build
 
 ```
 src/
-  config/firebase.ts          # Firebase Web App config + placeholder check
-  data/starterTemplates.ts    # Starter chores, rewards, icons, badges, time zones
+  config/firebase.ts          # Firebase Web App config + Blaze callable & FCM flags
+  data/starterTemplates.ts    # Starter chores, rewards, seasonal packs, badges, time zones
   engine/                     # Pure, unit-tested domain logic
-    balances.ts               # Derived ledger, held DB, cooldown/stock checks, 0 DB habit counts
+    balances.ts               # Derived ledger, held DB, IOU caps, cooldown/stock checks
     chores.ts                 # Time-zone periods, bounty IDs, deadline math, 0 DB habits
-    gamification.ts           # Chronological streaks, badges, leaderboard
+    economy.ts                # Central Bank velocity health, Goal Pricer, Habit Graduation
+    gamification.ts           # Chronological streaks, Streak Shields, 24 badges, Co-Op Quests
+    rituals.ts                # Sunday Mint Review, Mystery Bounty deck, Cosmetic unlocks
     normalize.ts              # RTDB undefined stripping & room normalization
+    mutations/                # Modular pure mutation plans shared by Firebase & Demo adapters
   services/
     dataAdapter.ts            # RoomDataAdapter interface
-    firebaseAdapter.ts        # Firebase v11 RTDB + Auth + Co-Parent & Kid Pairing + Offline Queue
+    firebaseAdapter.ts        # Firebase v11 RTDB + Auth + Offline Queue + Blaze callables
+    firebase/                 # BlazeCallableClient, device/co-parent pairing, backup/photo helpers
     localDemoAdapter.ts       # localStorage demo family adapter
     offlineStore.ts           # IndexedDB cache, mutation queue, session & unread alert persistence
   components/
-    layout/                   # AuthGate & AppShell
-    parent/                   # Dashboard, Chores, Rewards, Settings (Co-Parents & Kid Devices)
-    kid/                      # Wallet, Chores, Rewards Store
-    shared/                   # Ledger, Leaderboard, Notifications
+    layout/                   # AppShell, KioskOverlay, AuthGate + 3-step setup wizard
+    parent/                   # Dashboard (+ inbox/modals), Chores, Rewards, Economy, 4-tab Settings
+    kid/                      # Tactile Banknote Wallet (+ wardrobe/modals), Chores (+ Routine Runner), Store
+    shared/                   # Ledger, Leaderboard, Family Quest, Mystery Bounty, Notifications
+functions/
+  src/                        # Blaze Cloud Functions V2 (FCM push, photo expiry, daily snapshots, atomic callables)
 ```

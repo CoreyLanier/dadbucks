@@ -10,7 +10,7 @@
 
 .checklist-item {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 10px;
   border-radius: var(--md-sys-shape-sm);
   border: 1px solid var(--md-sys-color-outline-variant);
@@ -306,7 +306,7 @@
 }
 
 .settings-tab {
-  min-height: 38px;
+  min-height: 44px;
   padding: 6px 8px;
   border-radius: var(--md-sys-shape-sm);
   border: 1px solid var(--md-sys-color-outline-variant);
@@ -326,9 +326,21 @@
 }
 
 /* Age-Adaptive Junior Mode (ages ~5-8) */
-[data-kid-ui='junior'] .btn {
+[data-kid-ui='junior'] .btn,
+[data-kid-ui='junior'] .btn-sm {
   min-height: 48px;
   font-size: 0.96rem;
+}
+
+[data-kid-ui='junior'] .filter-pill,
+[data-kid-ui='junior'] button.banknote-pill {
+  min-height: 44px;
+  font-size: 0.88rem;
+}
+
+[data-kid-ui='junior'] .wardrobe-tile,
+[data-kid-ui='junior'] .active-ticket-card {
+  min-height: 56px;
 }
 
 [data-kid-ui='junior'] .checklist-item {
@@ -345,24 +357,7 @@
   font-size: 1.05rem;
 }
 
-/* Mobile Bottom-Sheet Modals & iOS Safe Area Polish */
 @media (max-width: 640px) {
-  .modal-backdrop {
-    align-items: flex-end;
-    padding: 0;
-  }
-
-  .modal-card {
-    max-width: 100%;
-    max-height: 92dvh;
-    border-radius: var(--md-sys-shape-xl) var(--md-sys-shape-xl) 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  .app-nav {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
   .settings-tabs {
     grid-template-columns: repeat(2, 1fr);
   }
