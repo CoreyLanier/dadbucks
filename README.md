@@ -48,8 +48,8 @@ npm run build
 1. Create a new project at [console.firebase.google.com](https://console.firebase.google.com/).
 2. Add a **Web App** under **Project Settings → General → Your apps** and copy the `firebaseConfig` object.
 3. Paste your config into [src/config/firebase.ts](src/config/firebase.ts):
-   - *(Optional)* Add `RECAPTCHA_SITE_KEY` for Firebase App Check.
-   - *(Optional)* Leave `DEFAULT_FCM_VAPID_KEY` blank unless you later add a backend push sender for background Web Push; in-app unread badges and live browser notifications work out of the box.
+   - *(Optional)* Set `RECAPTCHA_SITE_KEY` for Firebase App Check (reCAPTCHA Enterprise).
+   - *(Blaze)* Set `DEFAULT_FCM_VAPID_KEY` for background FCM Web Push via the Cloud Functions V2 sender in `functions/src/index.ts`; in-app unread badges and live browser notifications work without it.
 4. **Enable Authentication Sign-in Methods** (Firebase Console → **Authentication → Sign-in method**):
    - **Google** — for Parent & Co-Parent sign-in.
    - **Email/Password** — for Parent & Co-Parent sign-in.

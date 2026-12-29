@@ -14,17 +14,16 @@ export const firebaseConfig: FirebaseOptions = {
 };
 
 /**
- * Optional: Google Cloud reCAPTCHA Enterprise site key registered under
+ * Google Cloud reCAPTCHA Enterprise site key registered under
  * Firebase Console -> App Check -> Apps -> reCAPTCHA Enterprise.
- * Leave blank ('') to skip App Check initialization during early setup.
+ * Leave blank ('') to skip App Check initialization.
  */
 export const RECAPTCHA_SITE_KEY = '6LfmH0wuAAAAAMycX6kdvMc4OMU4UXMV1kgUERN6';
 
 /**
- * Optional: Web Push certificate public key (VAPID key) from
+ * Web Push certificate public key (VAPID key) from
  * Firebase Console -> Project Settings -> Cloud Messaging -> Web configuration.
- * Only needed if you later wire up a backend push sender for background Web Push;
- * in-app unread badges and live browser notifications work without it.
+ * Used with the Blaze Cloud Functions V2 FCM push sender (`functions/src/index.ts`).
  */
 export const DEFAULT_FCM_VAPID_KEY =
   'BM_-qpPSa7jWoVq2hO3Z3xdXLiVQGn70F37OtgC3PJE2rlLAoa18_t9xtUUDTkqfJ-YwdnTt6mVzNp7Co_M1hZ8';
