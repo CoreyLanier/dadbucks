@@ -2,6 +2,18 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "userKidRooms": {
+      ".read": false,
+      ".write": false,
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && ((newData.exists() && newData.child('roomId').isString() && (root.child('rooms').child(newData.child('roomId').val()).child('ownerUid').val() === auth.uid || root.child('rooms').child(newData.child('roomId').val()).child('parentUids').child(auth.uid).val() === true)) || (!newData.exists() && data.exists() && data.child('roomId').isString() && (root.child('rooms').child(data.child('roomId').val()).child('ownerUid').val() === auth.uid || root.child('rooms').child(data.child('roomId').val()).child('parentUids').child(auth.uid).val() === true)))",
+        "roomId": { ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 40" },
+        "kidId": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40" },
+        "linkedAt": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
     "rooms": {
       ".read": false,
       ".write": false,
@@ -48,12 +60,28 @@
         "snapshots": {
           ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)"
         },
+        "kidAccess": {
+          ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)",
+          ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().child('ownerUid').val() === auth.uid || data.parent().child('parentUids').child(auth.uid).val() === true)",
+          "$kidId": {
+            "googleEmail": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 120)" },
+            "pinHash": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 8 && newData.val().length <= 128)" },
+            "updatedAt": { ".validate": "!newData.exists() || newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "kidPinThrottle": {
+          ".read": false,
+          ".write": false
+        },
         "kidUids": {
           "$uid": {
             ".read": "auth != null && (auth.uid == $uid || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
             ".write": "auth != null && ((auth.uid == $uid && !newData.exists()) || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
             "kidId": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40" },
             "label": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 60)" },
+            "email": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 120)" },
+            "authMethod": { ".validate": "!newData.exists() || newData.val() === 'anonymous' || newData.val() === 'google' || newData.val() === 'pin'" },
             "approvedAt": { ".validate": "!newData.exists() || newData.isNumber()" },
             "$other": { ".validate": false }
           }
@@ -64,6 +92,8 @@
             ".read": "auth != null && (auth.uid == $uid || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
             ".write": "auth != null && ((auth.uid == $uid && (!data.exists() || !newData.exists())) || (auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().child('parentUids').child(auth.uid).val() === true)))",
             "label": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60" },
+            "email": { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 120)" },
+            "authMethod": { ".validate": "!newData.exists() || newData.val() === 'anonymous' || newData.val() === 'google'" },
             "createdAt": { ".validate": "newData.isNumber()" },
             "$other": { ".validate": false }
           }
@@ -91,18 +121,18 @@
                 "targetDb": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100000" },
                 "retailPriceUsd": { ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 10000)" },
                 "rateDbPerUsd": { ".validate": "!newData.exists() || (newData.val() === 10 || newData.val() === 12 || newData.val() === 20)" },
-                "parentApproved": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && newData.isBoolean())" },
-                "parentMatchPct": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && newData.isNumber() && newData.val() >= 0 && newData.val() <= 50)" },
-                "matchAwarded": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && newData.isBoolean())" },
+                "parentApproved": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && (root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid || root.child('rooms').child($roomId).child('parentUids').child(auth.uid).val() === true) && newData.isBoolean())" },
+                "parentMatchPct": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && (root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid || root.child('rooms').child($roomId).child('parentUids').child(auth.uid).val() === true) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 50)" },
+                "matchAwarded": { ".validate": "!newData.exists() || (auth.token.firebase.sign_in_provider != 'anonymous' && (root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid || root.child('rooms').child($roomId).child('parentUids').child(auth.uid).val() === true) && newData.isBoolean())" },
                 "$other": { ".validate": false }
               },
               "streakCurrent": {
                 ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",
-                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000 && (auth.token.firebase.sign_in_provider != 'anonymous' || !data.exists() || newData.val() <= data.val() + 1)"
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000 && ((auth.token.firebase.sign_in_provider != 'anonymous' && (root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid || root.child('rooms').child($roomId).child('parentUids').child(auth.uid).val() === true)) || !data.exists() || newData.val() <= data.val() + 1)"
               },
               "streakBest": {
                 ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",
-                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000 && newData.val() >= newData.parent().child('streakCurrent').val() && (auth.token.firebase.sign_in_provider != 'anonymous' || !data.exists() || newData.val() == data.val() || newData.val() == newData.parent().child('streakCurrent').val())"
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000 && newData.val() >= newData.parent().child('streakCurrent').val() && ((auth.token.firebase.sign_in_provider != 'anonymous' && (root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid || root.child('rooms').child($roomId).child('parentUids').child(auth.uid).val() === true)) || !data.exists() || newData.val() == data.val() || newData.val() == newData.parent().child('streakCurrent').val())"
               },
               "lastChoreDate": {
                 ".write": "auth != null && ((auth.token.firebase.sign_in_provider != 'anonymous' && (data.parent().parent().parent().parent().child('ownerUid').val() === auth.uid || data.parent().parent().parent().parent().child('parentUids').child(auth.uid).val() === true)) || data.parent().parent().parent().parent().child('kidUids').child(auth.uid).child('kidId').val() === $kidId)",

@@ -331,9 +331,19 @@ export interface RoomData {
   mysteryBounty?: MysteryBounty;
 }
 
+export type KidAuthMethod = 'anonymous' | 'google' | 'pin';
+
+export interface KidAccessConfig {
+  googleEmail?: string;
+  pinHash?: string;
+  updatedAt?: number;
+}
+
 export interface PendingDevice {
   uid: string;
   label: string;
+  email?: string;
+  authMethod?: 'anonymous' | 'google';
   createdAt: number;
 }
 
@@ -341,6 +351,8 @@ export interface ApprovedKidDevice {
   uid: string;
   kidId: string;
   label?: string;
+  email?: string;
+  authMethod?: KidAuthMethod;
   approvedAt?: number;
 }
 

@@ -4,6 +4,7 @@ import type { RoomDataAdapter } from '../../services/dataAdapter';
 import type {
   ApprovedKidDevice,
   CloudSnapshot,
+  KidAccessConfig,
   ParentAccessState,
   PendingDevice,
   RoomData
@@ -36,6 +37,7 @@ export function RoomSettingsModal({
   );
   const [pendingDevices, setPendingDevices] = useState<PendingDevice[]>([]);
   const [approvedDevices, setApprovedDevices] = useState<ApprovedKidDevice[]>([]);
+  const [kidAccess, setKidAccess] = useState<Record<string, KidAccessConfig>>({});
   const [parentAccess, setParentAccess] = useState<ParentAccessState>({
     ownerUid: null,
     currentUid: null,
@@ -58,6 +60,13 @@ export function RoomSettingsModal({
     if (!adapter.subscribeParents) return;
     return adapter.subscribeParents((state) => {
       setParentAccess(state);
+    });
+  }, [adapter]);
+
+  useEffect(() => {
+    if (!adapter.subscribeKidAccess) return;
+    return adapter.subscribeKidAccess((nextAccess) => {
+      setKidAccess(nextAccess);
     });
   }, [adapter]);
 
@@ -124,6 +133,7 @@ export function RoomSettingsModal({
               parentAccess={parentAccess}
               pendingDevices={pendingDevices}
               approvedDevices={approvedDevices}
+              kidAccess={kidAccess}
             />
           )}
           {activeTab === 'backups' && (

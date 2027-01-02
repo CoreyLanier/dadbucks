@@ -5,7 +5,9 @@ export type BlazeCallableName =
   | 'atomicResolveChoreClaim'
   | 'atomicBatchApproveClaims'
   | 'atomicResolveRedemption'
-  | 'atomicResolveKidRequest';
+  | 'atomicResolveKidRequest'
+  | 'signInKidWithPin'
+  | 'resolveKidGoogleSignIn';
 
 /**
  * Distinguishes authoritative server business/auth rejections (which MUST surface to the parent
@@ -23,7 +25,8 @@ export function isCallableBusinessError(err: unknown): boolean {
     code.includes('unauthenticated') ||
     code.includes('invalid-argument') ||
     code.includes('already-exists') ||
-    code.includes('out-of-range')
+    code.includes('out-of-range') ||
+    code.includes('resource-exhausted')
   );
 }
 

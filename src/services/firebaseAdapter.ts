@@ -9,6 +9,7 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -86,6 +87,7 @@ import type {
   Chore,
   CloudSnapshot,
   CustomGoal,
+  KidAccessConfig,
   KidRequestType,
   KidUiMode,
   LedgerEntry,
@@ -109,9 +111,12 @@ import { BlazeCallableClient } from './firebase/blazeCallables';
 import {
   runCoParentRequestFlow,
   runKidDevicePairingFlow,
+  runKidGooglePairingFlow,
   subscribeDevicesFlow,
+  subscribeKidAccessFlow,
   subscribeParentsFlow
 } from './firebase/firebaseAccessPairing';
+import { hashKidPin } from '../utils/pin';
 import {
   buildCloudSnapshotUpdates,
   buildInitialRoomDocument,
@@ -454,6 +459,160 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     });
   }
 
+  async signInKidWithGoogle(): Promise<
+    | { status: 'linked'; session: SessionState }
+    | { status: 'needs_room'; user: { uid: string; email: string | null; displayName: string | null } }
+  > {
+    const { auth, db } = this.ensureInit();
+    const provider = new GoogleAuthProvider();
+    const cred = await signInWithPopup(auth, provider);
+    const uid = cred.user.uid;
+    this.uid = uid;
+    this.authStatus = 'ok';
+
+    // Fast path: check userKidRooms/{uid} directly (works even without Cloud Functions)
+    try {
+      const idxSnap = await get(ref(db, `userKidRooms/${uid}`));
+      if (idxSnap.exists()) {
+        const idx = idxSnap.val() as { roomId?: string; kidId?: string };
+        if (idx.roomId && idx.kidId) {
+          const checkSnap = await get(ref(db, `rooms/${idx.roomId}/kidUids/${uid}/kidId`));
+          if (checkSnap.val() === idx.kidId) {
+            this.roomId = idx.roomId;
+            this.role = 'kid';
+            return {
+              status: 'linked',
+              session: {
+                mode: 'firebase',
+                roomId: idx.roomId,
+                role: 'kid',
+                kidId: idx.kidId
+              }
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall through to Cloud Function lookup
+    }
+
+    // Cloud Function auto-discovery (handles pre-linked Google emails & unindexed kidUids)
+    const resolved = await this.blazeCallables.tryInvoke<
+      Record<string, never>,
+      { found: boolean; roomId?: string; kidId?: string }
+    >(this.app, 'resolveKidGoogleSignIn', {});
+
+    if (resolved.handled && resolved.data.found && resolved.data.roomId && resolved.data.kidId) {
+      this.roomId = resolved.data.roomId;
+      this.role = 'kid';
+      return {
+        status: 'linked',
+        session: {
+          mode: 'firebase',
+          roomId: resolved.data.roomId,
+          role: 'kid',
+          kidId: resolved.data.kidId
+        }
+      };
+    }
+
+    return {
+      status: 'needs_room',
+      user: {
+        uid,
+        email: cred.user.email,
+        displayName: cred.user.displayName
+      }
+    };
+  }
+
+  async requestKidGoogleAccess(
+    roomId: string,
+    onApproved: (session: SessionState) => void,
+    onError: (message: string) => void
+  ): Promise<() => void> {
+    const { auth, db } = this.ensureInit();
+    await auth.authStateReady();
+    const user = auth.currentUser;
+    if (!user || user.isAnonymous) {
+      throw new Error('Please sign in with Google first.');
+    }
+    this.uid = user.uid;
+    this.authStatus = 'ok';
+    return runKidGooglePairingFlow({
+      roomId,
+      label: user.displayName || (user.email ? user.email.split('@')[0] : 'Kid Google account'),
+      uid: user.uid,
+      email: user.email,
+      db,
+      onRoomApproved: (cleanId, session) => {
+        this.roomId = cleanId;
+        this.role = 'kid';
+        onApproved(session);
+      },
+      onError
+    });
+  }
+
+  async signInKidWithPin(
+    roomId: string,
+    pin: string,
+    kidId?: string
+  ): Promise<
+    | { status: 'signed_in'; session: SessionState }
+    | { status: 'ambiguous'; matches: Array<{ kidId: string; name: string; avatar: string }> }
+  > {
+    const cleanId = sanitizeRoomId(roomId);
+    if (cleanId.length < 3) throw new Error('Enter a valid Room ID.');
+    const cleanPin = pin.trim();
+    if (!/^\d{4}$/.test(cleanPin)) throw new Error('Enter your 4-digit PIN.');
+
+    const { auth } = this.ensureInit();
+    const result = await this.blazeCallables.tryInvoke<
+      { roomId: string; pin: string; kidId?: string },
+      {
+        ambiguous?: boolean;
+        matches?: Array<{ kidId: string; name: string; avatar: string }>;
+        customToken?: string;
+        roomId?: string;
+        kidId?: string;
+      }
+    >(this.app, 'signInKidWithPin', {
+      roomId: cleanId,
+      pin: cleanPin,
+      ...(kidId ? { kidId } : {})
+    });
+
+    if (!result.handled) {
+      throw new Error(
+        'Kid PIN sign-in requires Cloud Functions to be deployed. Ask a parent to use Device Approval instead.'
+      );
+    }
+
+    if (result.data.ambiguous && Array.isArray(result.data.matches)) {
+      return { status: 'ambiguous', matches: result.data.matches };
+    }
+
+    if (!result.data.customToken || !result.data.roomId || !result.data.kidId) {
+      throw new Error('Could not complete PIN sign-in. Please try again.');
+    }
+
+    const cred = await signInWithCustomToken(auth, result.data.customToken);
+    this.uid = cred.user.uid;
+    this.authStatus = 'ok';
+    this.roomId = result.data.roomId;
+    this.role = 'kid';
+    return {
+      status: 'signed_in',
+      session: {
+        mode: 'firebase',
+        roomId: result.data.roomId,
+        role: 'kid',
+        kidId: result.data.kidId
+      }
+    };
+  }
+
   async requestCoParentAccess(
     roomId: string,
     label: string,
@@ -485,19 +644,9 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   }
 
   async lockRoom(): Promise<void> {
-    if (!this.roomId || !this.uid || !this.db) {
-      this.roomId = '';
-      this.ownerUid = null;
-      this.cachedData = null;
-      return;
-    }
-    try {
-      if (this.role === 'kid') {
-        await remove(ref(this.db, `${this.roomPath()}/kidUids/${this.uid}`));
-      }
-    } catch {
-      // ignore if offline
-    }
+    // Keep kidUids/{uid} intact in RTDB so locking or accidentally tapping back
+    // never permanently unpairs a kid's device or Google/PIN access. Parents can
+    // explicitly revoke devices anytime from Room Settings -> Devices.
     this.roomId = '';
     this.ownerUid = null;
     this.cachedData = null;
@@ -579,12 +728,37 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
     });
   }
 
-  async approvePendingDevice(uid: string, kidId: string, label: string): Promise<void> {
+  async approvePendingDevice(
+    uid: string,
+    kidId: string,
+    label: string,
+    meta?: { email?: string; authMethod?: 'anonymous' | 'google' }
+  ): Promise<void> {
     const { db } = await this.ensureParentSignedIn();
+    const nowMs = Date.now();
+    const record: Record<string, unknown> = {
+      kidId,
+      label: label.slice(0, 60),
+      approvedAt: nowMs
+    };
+    if (meta?.email) record.email = meta.email.trim().toLowerCase().slice(0, 120);
+    if (meta?.authMethod) record.authMethod = meta.authMethod;
+
     await update(ref(db, this.roomPath()), {
-      [`kidUids/${uid}`]: { kidId, label: label.slice(0, 60), approvedAt: Date.now() },
+      [`kidUids/${uid}`]: record,
       [`pendingDevices/${uid}`]: null
     });
+
+    // Also write userKidRooms/{uid} for zero-Room-ID auto-discovery across devices
+    try {
+      await set(ref(db, `userKidRooms/${uid}`), {
+        roomId: this.roomId,
+        kidId,
+        linkedAt: nowMs
+      });
+    } catch {
+      // Non-fatal if older database.rules.json is still published
+    }
   }
 
   async rejectPendingDevice(uid: string): Promise<void> {
@@ -595,6 +769,47 @@ export class FirebaseRoomAdapter implements RoomDataAdapter {
   async revokeKidDevice(uid: string): Promise<void> {
     const { db } = await this.ensureParentSignedIn();
     await remove(ref(db, `${this.roomPath()}/kidUids/${uid}`));
+    try {
+      await remove(ref(db, `userKidRooms/${uid}`));
+    } catch {
+      // Ignore if not indexed or older rules
+    }
+  }
+
+  subscribeKidAccess(onUpdate: (access: Record<string, KidAccessConfig>) => void): () => void {
+    return subscribeKidAccessFlow({
+      roomPath: this.roomPath(),
+      ensureParentSignedIn: () => this.ensureParentSignedIn(),
+      onUpdate
+    });
+  }
+
+  async setKidAccessConfig(
+    kidId: string,
+    patch: { googleEmail?: string | null; pin?: string | null }
+  ): Promise<void> {
+    const { db } = await this.ensureParentSignedIn();
+    const updates: Record<string, unknown> = {
+      [`kidAccess/${kidId}/updatedAt`]: Date.now()
+    };
+
+    if (patch.googleEmail !== undefined) {
+      const cleanEmail = (patch.googleEmail ?? '').trim().toLowerCase().slice(0, 120);
+      if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        throw new Error('Enter a valid Google email address.');
+      }
+      updates[`kidAccess/${kidId}/googleEmail`] = cleanEmail || null;
+    }
+
+    if (patch.pin !== undefined) {
+      if (patch.pin === null || patch.pin === '') {
+        updates[`kidAccess/${kidId}/pinHash`] = null;
+      } else {
+        updates[`kidAccess/${kidId}/pinHash`] = await hashKidPin(patch.pin, this.roomId, kidId);
+      }
+    }
+
+    await update(ref(db, this.roomPath()), updates);
   }
 
   subscribeRoom(

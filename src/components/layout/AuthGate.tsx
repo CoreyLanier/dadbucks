@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { LogOut, Smartphone, Sparkles, UserPlus } from 'lucide-react';
+import { KeyRound, LogOut, Smartphone, Sparkles, UserPlus } from 'lucide-react';
 import { isFirebaseConfigured } from '../../config/firebase';
 import {
   AVATAR_PRESETS,
@@ -8,6 +8,7 @@ import {
 } from '../../data/starterTemplates';
 import { sanitizeRoomId } from '../../engine/normalize';
 import type { CreateRoomInput } from '../../services/dataAdapter';
+import { loadLastRoomId } from '../../services/offlineStore';
 import type { SessionState } from '../../types/dadbucks';
 import { AuthShowcaseSection } from './auth/AuthShowcaseSection';
 import { CreateRoomWizardFields, type DraftKid } from './auth/CreateRoomWizardFields';
@@ -35,6 +36,23 @@ interface AuthGateProps {
     onApproved: (session: SessionState) => void,
     onError: (msg: string) => void
   ) => Promise<() => void>;
+  onSignInKidGoogle?: () => Promise<
+    | { status: 'linked'; session: SessionState }
+    | { status: 'needs_room'; user: { uid: string; email: string | null; displayName: string | null } }
+  >;
+  onRequestKidGoogleAccess?: (
+    roomId: string,
+    onApproved: (session: SessionState) => void,
+    onError: (msg: string) => void
+  ) => Promise<() => void>;
+  onSignInKidPin?: (
+    roomId: string,
+    pin: string,
+    kidId?: string
+  ) => Promise<
+    | { status: 'signed_in'; session: SessionState }
+    | { status: 'ambiguous'; matches: Array<{ kidId: string; name: string; avatar: string }> }
+  >;
   onKidApproved: (session: SessionState) => void;
   onWatchParentAuth: (cb: (user: ParentUser | null) => void) => () => void;
   onSignInGoogle: () => Promise<ParentUser>;
@@ -51,6 +69,9 @@ export function AuthGate({
   onCancelCoParentRequest,
   onParentApproved,
   onRequestKidDevice,
+  onSignInKidGoogle,
+  onRequestKidGoogleAccess,
+  onSignInKidPin,
   onKidApproved,
   onWatchParentAuth,
   onSignInGoogle,
@@ -68,12 +89,22 @@ export function AuthGate({
   const [tab, setTab] = useState<'join' | 'create' | 'kid'>(
     initialTabParam === 'kid' ? 'kid' : 'join'
   );
-  const [roomId, setRoomId] = useState(initialRoomParam.toUpperCase());
+  const [kidMethod, setKidMethod] = useState<'google' | 'pin' | 'pair'>('google');
+  const [roomId, setRoomId] = useState(
+    (initialRoomParam || loadLastRoomId()).toUpperCase()
+  );
   const [email, setEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [emailMode, setEmailMode] = useState<'signin' | 'signup'>('signin');
   const [deviceLabel, setDeviceLabel] = useState('');
   const [waitingApproval, setWaitingApproval] = useState(false);
+  const [kidPin, setKidPin] = useState('');
+  const [pinMatches, setPinMatches] = useState<Array<{ kidId: string; name: string; avatar: string }>>([]);
+  const [kidGoogleUser, setKidGoogleUser] = useState<{
+    uid: string;
+    email: string | null;
+    displayName: string | null;
+  } | null>(null);
   const unsubPairingRef = useRef<(() => void) | null>(null);
 
   const [coParentMode, setCoParentMode] = useState(initialTabParam === 'coparent');
@@ -201,6 +232,41 @@ export function AuthGate({
     }
   };
 
+  const handleKidGoogleSignIn = async () => {
+    if (!onSignInKidGoogle) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await onSignInKidGoogle();
+      if (res.status === 'linked') {
+        onKidApproved(res.session);
+      } else {
+        setKidGoogleUser(res.user);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleKidPinPick = async (pickedKidId: string) => {
+    if (!onSignInKidPin) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await onSignInKidPin(sanitizeRoomId(roomId), kidPin, pickedKidId);
+      if (res.status === 'signed_in') {
+        setPinMatches([]);
+        onKidApproved(res.session);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -237,21 +303,56 @@ export function AuthGate({
           }
         }
       } else if (tab === 'kid') {
-        if (unsubPairingRef.current) unsubPairingRef.current();
-        const unsub = await onRequestKidDevice(
-          sanitizeRoomId(roomId),
-          deviceLabel.trim() || 'Kid device',
-          (session) => {
-            setWaitingApproval(false);
-            onKidApproved(session);
-          },
-          (msg) => {
-            setWaitingApproval(false);
-            setError(msg);
+        if (kidMethod === 'pin') {
+          if (!onSignInKidPin) {
+            throw new Error('PIN sign-in is not available in this build.');
           }
-        );
-        unsubPairingRef.current = unsub;
-        setWaitingApproval(true);
+          const res = await onSignInKidPin(sanitizeRoomId(roomId), kidPin);
+          if (res.status === 'ambiguous') {
+            setPinMatches(res.matches);
+          } else {
+            setPinMatches([]);
+            onKidApproved(res.session);
+          }
+        } else if (kidMethod === 'google') {
+          if (!kidGoogleUser) {
+            await handleKidGoogleSignIn();
+            return;
+          }
+          if (!onRequestKidGoogleAccess) {
+            throw new Error('Google kid pairing is not available in this build.');
+          }
+          if (unsubPairingRef.current) unsubPairingRef.current();
+          const unsub = await onRequestKidGoogleAccess(
+            sanitizeRoomId(roomId),
+            (session) => {
+              setWaitingApproval(false);
+              onKidApproved(session);
+            },
+            (msg) => {
+              setWaitingApproval(false);
+              setError(msg);
+            }
+          );
+          unsubPairingRef.current = unsub;
+          setWaitingApproval(true);
+        } else {
+          if (unsubPairingRef.current) unsubPairingRef.current();
+          const unsub = await onRequestKidDevice(
+            sanitizeRoomId(roomId),
+            deviceLabel.trim() || 'Kid device',
+            (session) => {
+              setWaitingApproval(false);
+              onKidApproved(session);
+            },
+            (msg) => {
+              setWaitingApproval(false);
+              setError(msg);
+            }
+          );
+          unsubPairingRef.current = unsub;
+          setWaitingApproval(true);
+        }
       } else {
         if (wizardStep < 3) {
           if (wizardStep === 1 && sanitizeRoomId(roomId).length < 3) {
@@ -360,7 +461,7 @@ export function AuthGate({
                 setError(null);
               }}
             >
-              Kid Device
+              Kid Sign In
             </button>
           </div>
 
@@ -437,7 +538,7 @@ export function AuthGate({
                 </div>
               )}
 
-              {tab !== 'create' && (
+              {tab !== 'create' && !(tab === 'kid' && kidMethod === 'google' && !kidGoogleUser) && (
                 <div className="field">
                   <label htmlFor="authRoomId">Room ID</label>
                   <input
@@ -528,27 +629,171 @@ export function AuthGate({
                   )}
                 </div>
               ) : tab === 'kid' ? (
-                <div className="field">
-                  <label htmlFor="kidDeviceLabel">Device Name</label>
-                  <input
-                    id="kidDeviceLabel"
-                    type="text"
-                    placeholder="e.g. Maya's iPad"
-                    value={deviceLabel}
-                    onChange={(e) => setDeviceLabel(e.target.value)}
-                    required
-                  />
-                  {waitingApproval ? (
-                    <div className="hint-box mt-2">
-                      <Smartphone size={14} style={{ verticalAlign: 'text-bottom' }} />{' '}
-                      <strong>Waiting for parent approval...</strong> Ask a parent to open{' '}
-                      <strong>Room Settings → Kid Devices</strong> and tap Approve for{' '}
-                      <strong>{deviceLabel || 'this device'}</strong>.
+                <div className="mb-3">
+                  <div className="seg-tabs mb-3" role="tablist" aria-label="Kid sign-in method">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={kidMethod === 'google'}
+                      className={`seg-tab ${kidMethod === 'google' ? 'active' : ''}`}
+                      onClick={() => {
+                        setKidMethod('google');
+                        setWaitingApproval(false);
+                        setPinMatches([]);
+                        setError(null);
+                      }}
+                    >
+                      Google
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={kidMethod === 'pin'}
+                      className={`seg-tab ${kidMethod === 'pin' ? 'active' : ''}`}
+                      onClick={() => {
+                        setKidMethod('pin');
+                        setWaitingApproval(false);
+                        setPinMatches([]);
+                        setError(null);
+                      }}
+                    >
+                      4-Digit PIN
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={kidMethod === 'pair'}
+                      className={`seg-tab ${kidMethod === 'pair' ? 'active' : ''}`}
+                      onClick={() => {
+                        setKidMethod('pair');
+                        setWaitingApproval(false);
+                        setPinMatches([]);
+                        setError(null);
+                      }}
+                    >
+                      Pair Device
+                    </button>
+                  </div>
+
+                  {kidMethod === 'google' ? (
+                    !kidGoogleUser ? (
+                      <div>
+                        <p className="text-xs text-muted mb-2">
+                          Sign in with your Google account to stay logged in across your phone and
+                          tablet—no invite link needed!
+                        </p>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-block"
+                          onClick={handleKidGoogleSignIn}
+                          disabled={busy}
+                        >
+                          {busy ? 'Signing in...' : 'Continue with Google'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="card-subtle">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-xs">
+                            Signed in as <strong>{kidGoogleUser.email || kidGoogleUser.displayName || 'Google account'}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={async () => {
+                              setWaitingApproval(false);
+                              setKidGoogleUser(null);
+                              await onSignOutParent();
+                            }}
+                          >
+                            Switch
+                          </button>
+                        </div>
+                        {waitingApproval ? (
+                          <div className="hint-box mt-2">
+                            <Smartphone size={14} style={{ verticalAlign: 'text-bottom' }} />{' '}
+                            <strong>Waiting for one-time parent approval...</strong> Ask a parent to
+                            open <strong>Room Settings → Devices</strong> and approve{' '}
+                            <strong>{kidGoogleUser.email || 'your Google account'}</strong>. Once
+                            approved, you&apos;ll stay signed in on all your devices.
+                          </div>
+                        ) : (
+                          <div className="text-xs text-muted">
+                            Your Google account isn&apos;t linked to a family room yet. Enter your
+                            family&apos;s Room ID above to request one-time approval (or ask a parent
+                            to add your email in Room Settings → Devices).
+                          </div>
+                        )}
+                      </div>
+                    )
+                  ) : kidMethod === 'pin' ? (
+                    <div>
+                      <div className="field">
+                        <label htmlFor="kidPinInput">4-Digit Kid PIN</label>
+                        <input
+                          id="kidPinInput"
+                          type="password"
+                          inputMode="numeric"
+                          pattern="[0-9]{4}"
+                          maxLength={4}
+                          placeholder="••••"
+                          value={kidPin}
+                          onChange={(e) => {
+                            setKidPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                            setPinMatches([]);
+                          }}
+                          autoComplete="one-time-code"
+                          required
+                        />
+                      </div>
+                      {pinMatches.length > 1 ? (
+                        <div className="card-subtle mt-2">
+                          <div className="text-xs font-bold mb-2">Who&apos;s signing in?</div>
+                          <div className="flex gap-2 flex-wrap">
+                            {pinMatches.map((m) => (
+                              <button
+                                key={m.kidId}
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                disabled={busy}
+                                onClick={() => handleKidPinPick(m.kidId)}
+                              >
+                                {m.avatar} {m.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-muted">
+                          <KeyRound size={12} style={{ verticalAlign: 'text-bottom' }} /> Ask a
+                          parent to set your 4-digit PIN in <strong>Room Settings → Devices</strong>.
+                          You&apos;ll stay signed in on this phone.
+                        </div>
+                      )}
                     </div>
                   ) : (
-                    <div className="text-xs text-muted mt-2">
-                      For security, kids never enter a room password. A parent approves this device
-                      once from Room Settings.
+                    <div className="field">
+                      <label htmlFor="kidDeviceLabel">Device Name</label>
+                      <input
+                        id="kidDeviceLabel"
+                        type="text"
+                        placeholder="e.g. Maya's iPad"
+                        value={deviceLabel}
+                        onChange={(e) => setDeviceLabel(e.target.value)}
+                        required
+                      />
+                      {waitingApproval ? (
+                        <div className="hint-box mt-2">
+                          <Smartphone size={14} style={{ verticalAlign: 'text-bottom' }} />{' '}
+                          <strong>Waiting for parent approval...</strong> Ask a parent to open{' '}
+                          <strong>Room Settings → Devices</strong> and tap Approve for{' '}
+                          <strong>{deviceLabel || 'this device'}</strong>.
+                        </div>
+                      ) : (
+                        <div className="text-xs text-muted mt-2">
+                          A parent approves this device once from Room Settings.
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -643,7 +888,7 @@ export function AuthGate({
                     </button>
                   )}
                 </div>
-              ) : (
+              ) : !(tab === 'kid' && kidMethod === 'google' && !kidGoogleUser) ? (
                 <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
                   {busy
                     ? 'Please wait...'
@@ -653,11 +898,17 @@ export function AuthGate({
                           ? 'Waiting for Approval...'
                           : 'Request Co-Parent Access'
                         : 'Open Family Room'
-                      : waitingApproval
-                        ? 'Resend Request'
-                        : 'Request Device Approval'}
+                      : kidMethod === 'pin'
+                        ? 'Sign In with PIN'
+                        : kidMethod === 'google'
+                          ? waitingApproval
+                            ? 'Waiting for Approval...'
+                            : 'Link Google Account to Room'
+                          : waitingApproval
+                            ? 'Resend Request'
+                            : 'Request Device Approval'}
                 </button>
-              )}
+              ) : null}
             </form>
           )}
         </div>

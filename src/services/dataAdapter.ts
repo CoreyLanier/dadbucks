@@ -6,6 +6,7 @@ import type {
   Chore,
   CloudSnapshot,
   CustomGoal,
+  KidAccessConfig,
   KidRequestType,
   KidUiMode,
   LedgerEntry,
@@ -185,9 +186,21 @@ export interface RoomDataAdapter {
   subscribeDevices?(
     onUpdate: (pending: PendingDevice[], approved: ApprovedKidDevice[]) => void
   ): () => void;
-  approvePendingDevice?(uid: string, kidId: string, label: string): Promise<void>;
+  approvePendingDevice?(
+    uid: string,
+    kidId: string,
+    label: string,
+    meta?: { email?: string; authMethod?: 'anonymous' | 'google' }
+  ): Promise<void>;
   rejectPendingDevice?(uid: string): Promise<void>;
   revokeKidDevice?(uid: string): Promise<void>;
+
+  // Per-kid persistent login config (Google email pre-link + 4-digit PIN)
+  subscribeKidAccess?(onUpdate: (access: Record<string, KidAccessConfig>) => void): () => void;
+  setKidAccessConfig?(
+    kidId: string,
+    patch: { googleEmail?: string | null; pin?: string | null }
+  ): Promise<void>;
 
   // Co-Parent Access (Firebase Auth owner-approved co-parents)
   subscribeParents?(onUpdate: (state: ParentAccessState) => void): () => void;

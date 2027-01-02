@@ -49,3 +49,21 @@ export async function verifyKioskPin(
   const computed = await hashKioskPin(pin, roomId);
   return computed === expectedHash;
 }
+
+export async function hashKidPin(
+  pin: string,
+  roomId: string,
+  kidId: string
+): Promise<string> {
+  const cleanPin = pin.trim();
+  if (!isValidKioskPin(cleanPin)) {
+    throw new Error('Kid PIN must be exactly 4 digits.');
+  }
+  const payload = `dadbucks-kid-pin-v1:${roomId.trim().toUpperCase()}:${kidId.trim()}:${cleanPin}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    const data = new TextEncoder().encode(payload);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    return bytesToHex(new Uint8Array(digest));
+  }
+  return fallbackHash(payload);
+}

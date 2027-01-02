@@ -24,9 +24,19 @@ describe('Firebase security rules policy invariants (QA-04)', () => {
     const customGoal = kidNode.customGoal as Record<string, Record<string, string>>;
 
     expect(customGoal.parentApproved['.validate']).toContain("sign_in_provider != 'anonymous'");
+    expect(customGoal.parentApproved['.validate']).toContain("ownerUid");
     expect(customGoal.parentMatchPct['.validate']).toContain("sign_in_provider != 'anonymous'");
+    expect(customGoal.parentMatchPct['.validate']).toContain("ownerUid");
     expect(customGoal.parentMatchPct['.validate']).toContain('<= 50');
     expect(customGoal['$other']['.validate']).toBe(false);
+
+    const kidAccess = room.kidAccess as Record<string, unknown>;
+    expect(kidAccess['.read']).toContain('ownerUid');
+    expect(kidAccess['.write']).toContain('ownerUid');
+
+    const userKidRooms = dbRules.rules.userKidRooms as Record<string, Record<string, unknown>>;
+    expect(userKidRooms['.read']).toBe(false);
+    expect(userKidRooms['$uid']['.read']).toBe('auth != null && auth.uid == $uid');
 
     const fcmTokens = (room.fcmTokens as Record<string, Record<string, unknown>>)['$uid'];
     expect(fcmTokens['.write']).toContain('auth.uid == $uid');

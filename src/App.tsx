@@ -349,6 +349,15 @@ export function App() {
   };
 
   const handleLock = async () => {
+    if (
+      session?.role === 'kid' &&
+      !session.kioskMode &&
+      roomData &&
+      typeof window !== 'undefined' &&
+      !window.confirm('Sign out of Dadbucks on this device?')
+    ) {
+      return;
+    }
     await adapter.lockRoom();
     saveSession(null);
     setSession(null);
@@ -474,6 +483,11 @@ export function App() {
           onRequestKidDevice={(rid, label, onApproved, onErr) =>
             firebaseAdapter.requestKidDeviceAccess(rid, label, onApproved, onErr)
           }
+          onSignInKidGoogle={() => firebaseAdapter.signInKidWithGoogle()}
+          onRequestKidGoogleAccess={(rid, onApproved, onErr) =>
+            firebaseAdapter.requestKidGoogleAccess(rid, onApproved, onErr)
+          }
+          onSignInKidPin={(rid, pin, kidId) => firebaseAdapter.signInKidWithPin(rid, pin, kidId)}
           onKidApproved={handleKidApproved}
           onWatchParentAuth={(cb) => firebaseAdapter.watchParentAuth(cb)}
           onSignInGoogle={() => firebaseAdapter.signInParentWithGoogle()}

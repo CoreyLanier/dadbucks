@@ -136,11 +136,36 @@ export async function updateQueuedMutation(
 }
 
 const SESSION_KEY = 'dadbucks_session_v1';
+const LAST_ROOM_KEY = 'dadbucks_last_room_v1';
+
+export function saveLastRoomId(roomId: string): void {
+  const clean = roomId.trim().toUpperCase();
+  if (!clean) return;
+  try {
+    localStorage.setItem(LAST_ROOM_KEY, clean);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadLastRoomId(): string {
+  try {
+    return localStorage.getItem(LAST_ROOM_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 export function saveSession(session: SessionState | null): void {
   try {
-    if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    else localStorage.removeItem(SESSION_KEY);
+    if (session) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      if (session.mode === 'firebase' && session.roomId) {
+        saveLastRoomId(session.roomId);
+      }
+    } else {
+      localStorage.removeItem(SESSION_KEY);
+    }
   } catch {
     // ignore storage errors
   }

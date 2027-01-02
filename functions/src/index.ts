@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getDatabase } from 'firebase-admin/database';
 import { getMessaging } from 'firebase-admin/messaging';
 import { getStorage } from 'firebase-admin/storage';
@@ -12,6 +13,17 @@ import {
   type ServerClaimRecord,
   type ServerRoomData
 } from './atomicEffects.js';
+import {
+  evaluatePinThrottle,
+  findKidRoomForGoogleUser,
+  isValidFourDigitPin,
+  matchKidsByPin,
+  normalizeEmail,
+  sanitizeRoomIdServer,
+  type KidAccessRecord,
+  type KidPinThrottleState,
+  type RoomLookupDoc
+} from './kidAuthLogic.js';
 import {
   buildCoalescedPush,
   isWithinQuietHours,
@@ -791,4 +803,153 @@ export const atomicResolveKidRequest = onCall({ region: REGION }, async (request
 
   await db.ref(`rooms/${roomId}`).update(stripUndefinedDeep(updates));
   return { ok: true };
+});
+
+/**
+ * Kid 4-Digit PIN Sign-In: verifies a child's 4-digit PIN for a room and mints a
+ * persistent Firebase Custom Auth Token so kids without a Google account stay signed in
+ * and can re-enter anytime without needing a parent approval link.
+ */
+export const signInKidWithPin = onCall({ region: REGION }, async (request) => {
+  const { roomId, pin, kidId } = (request.data ?? {}) as {
+    roomId?: string;
+    pin?: string;
+    kidId?: string;
+  };
+  const cleanRoomId = sanitizeRoomIdServer(String(roomId ?? ''));
+  const cleanPin = String(pin ?? '').trim();
+  if (cleanRoomId.length < 3 || !isValidFourDigitPin(cleanPin)) {
+    throw new HttpsError('invalid-argument', 'Enter a valid Room ID and 4-digit PIN.');
+  }
+
+  const db = getDatabase();
+  const roomRef = db.ref(`rooms/${cleanRoomId}`);
+  const nowMs = Date.now();
+
+  const [throttleSnap, accessSnap, kidsSnap] = await Promise.all([
+    roomRef.child('kidPinThrottle').get(),
+    roomRef.child('kidAccess').get(),
+    roomRef.child('data/kids').get()
+  ]);
+
+  if (!kidsSnap.exists()) {
+    throw new HttpsError('permission-denied', 'Incorrect Room ID or 4-digit PIN.');
+  }
+
+  const throttle = evaluatePinThrottle(
+    throttleSnap.val() as KidPinThrottleState | null,
+    nowMs
+  );
+  if (!throttle.allowed) {
+    throw new HttpsError(
+      'resource-exhausted',
+      `Too many incorrect PIN attempts. Try again in ${Math.ceil(throttle.retryAfterSec / 60)} minute(s).`
+    );
+  }
+
+  const matches = matchKidsByPin(
+    cleanRoomId,
+    cleanPin,
+    accessSnap.val() as Record<string, KidAccessRecord> | null,
+    kidsSnap.val() as Record<string, { name?: string; avatar?: string }> | null,
+    typeof kidId === 'string' && kidId.trim() ? kidId.trim() : undefined
+  );
+
+  if (matches.length === 0) {
+    await roomRef.child('kidPinThrottle').set(throttle.nextStateOnFailure);
+    throw new HttpsError('permission-denied', 'Incorrect Room ID or 4-digit PIN.');
+  }
+
+  if (matches.length > 1) {
+    return { ambiguous: true, matches };
+  }
+
+  const match = matches[0];
+  const deterministicUid = `kid_pin_${cleanRoomId}_${match.kidId}`;
+
+  await Promise.all([
+    roomRef.child('kidPinThrottle').remove(),
+    roomRef.child(`kidUids/${deterministicUid}`).set({
+      kidId: match.kidId,
+      label: `${match.name} (PIN)`.slice(0, 60),
+      authMethod: 'pin',
+      approvedAt: nowMs
+    })
+  ]);
+
+  const customToken = await getAuth().createCustomToken(deterministicUid, {
+    role: 'kid',
+    roomId: cleanRoomId,
+    kidId: match.kidId
+  });
+
+  return {
+    ambiguous: false,
+    customToken,
+    roomId: cleanRoomId,
+    kidId: match.kidId,
+    kidName: match.name
+  };
+});
+
+/**
+ * Kid Google Sign-In Auto-Discovery: resolves a Google-authenticated child to their
+ * family room via `userKidRooms/{uid}`, existing `kidUids/{uid}`, or a parent pre-linked
+ * `kidAccess/{kidId}/googleEmail`. Links their UID automatically so they stay signed in
+ * across phones and tablets without needing a Room ID or parent invite link.
+ */
+export const resolveKidGoogleSignIn = onCall({ region: REGION }, async (request) => {
+  const uid = assertVerifiedParentCaller(request.auth);
+  const email = normalizeEmail(request.auth?.token?.email as string | undefined);
+  const emailVerified = request.auth?.token?.email_verified === true;
+  const db = getDatabase();
+  const nowMs = Date.now();
+
+  // Fast path: O(1) lookup via userKidRooms/{uid}
+  const indexSnap = await db.ref(`userKidRooms/${uid}`).get();
+  if (indexSnap.exists()) {
+    const idx = indexSnap.val() as { roomId?: string; kidId?: string };
+    if (idx.roomId && idx.kidId) {
+      const verifySnap = await db.ref(`rooms/${idx.roomId}/kidUids/${uid}/kidId`).get();
+      if (verifySnap.val() === idx.kidId) {
+        return { found: true, roomId: idx.roomId, kidId: idx.kidId };
+      }
+    }
+  }
+
+  // Fallback / first-time pre-linked email lookup
+  const roomsSnap = await db.ref('rooms').get();
+  const match = findKidRoomForGoogleUser(
+    uid,
+    email,
+    emailVerified,
+    roomsSnap.val() as Record<string, RoomLookupDoc> | null
+  );
+  if (!match) {
+    return { found: false };
+  }
+
+  const label = (
+    (request.auth?.token?.name as string | undefined) ||
+    (email ? email.split('@')[0] : 'Kid Google account')
+  ).slice(0, 60);
+
+  await Promise.all([
+    db.ref(`rooms/${match.roomId}/kidUids/${uid}`).set(
+      stripUndefinedDeep({
+        kidId: match.kidId,
+        label,
+        email: email || undefined,
+        authMethod: 'google',
+        approvedAt: nowMs
+      })
+    ),
+    db.ref(`userKidRooms/${uid}`).set({
+      roomId: match.roomId,
+      kidId: match.kidId,
+      linkedAt: nowMs
+    })
+  ]);
+
+  return { found: true, roomId: match.roomId, kidId: match.kidId };
 });

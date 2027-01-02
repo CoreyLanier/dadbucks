@@ -11,6 +11,8 @@ import { sanitizeRoomId } from '../../engine/normalize';
 import type {
   ApprovedKidDevice,
   ApprovedParent,
+  KidAccessConfig,
+  KidAuthMethod,
   ParentAccessState,
   ParentProfileRecord,
   PendingDevice,
@@ -63,12 +65,72 @@ export async function runKidDevicePairingFlow(params: {
   if (!pendingSnap.exists()) {
     await set(ref(params.db, `${roomPath}/pendingDevices/${uid}`), {
       label: cleanLabel,
+      authMethod: 'anonymous',
       createdAt: Date.now()
     });
   }
 
   const unsub = onValue(
     ref(params.db, `${roomPath}/kidUids/${uid}`),
+    (snap) => {
+      if (snap.exists()) {
+        const val = snap.val() as { kidId?: string };
+        if (val?.kidId) {
+          unsub();
+          params.onRoomApproved(cleanId, {
+            mode: 'firebase',
+            roomId: cleanId,
+            role: 'kid',
+            kidId: val.kidId
+          });
+        }
+      }
+    },
+    (err) => params.onError(err.message)
+  );
+  return unsub;
+}
+
+export async function runKidGooglePairingFlow(params: {
+  roomId: string;
+  label: string;
+  uid: string;
+  email: string | null;
+  db: Database;
+  onRoomApproved: (cleanId: string, session: SessionState) => void;
+  onError: (message: string) => void;
+}): Promise<() => void> {
+  const cleanId = sanitizeRoomId(params.roomId);
+  if (cleanId.length < 3) throw new Error('Enter a valid Room ID.');
+  const fallbackLabel = params.email ? params.email.split('@')[0] : 'Kid Google account';
+  const cleanLabel = params.label.trim().slice(0, 60) || fallbackLabel.slice(0, 60) || 'Kid Google account';
+  const cleanEmail = (params.email ?? '').trim().toLowerCase().slice(0, 120);
+
+  const roomPath = `rooms/${cleanId}`;
+  const existing = await get(ref(params.db, `${roomPath}/kidUids/${params.uid}`));
+  if (existing.exists()) {
+    const val = existing.val() as { kidId: string };
+    params.onRoomApproved(cleanId, {
+      mode: 'firebase',
+      roomId: cleanId,
+      role: 'kid',
+      kidId: val.kidId
+    });
+    return () => {};
+  }
+
+  const pendingSnap = await get(ref(params.db, `${roomPath}/pendingDevices/${params.uid}`));
+  if (!pendingSnap.exists()) {
+    await set(ref(params.db, `${roomPath}/pendingDevices/${params.uid}`), {
+      label: cleanLabel,
+      ...(cleanEmail ? { email: cleanEmail } : {}),
+      authMethod: 'google',
+      createdAt: Date.now()
+    });
+  }
+
+  const unsub = onValue(
+    ref(params.db, `${roomPath}/kidUids/${params.uid}`),
     (snap) => {
       if (snap.exists()) {
         const val = snap.val() as { kidId?: string };
@@ -304,9 +366,19 @@ export function subscribeDevicesFlow(params: {
       if (cancelled) return;
       unsubs.push(
         onValue(ref(db, `${params.roomPath}/pendingDevices`), (snap) => {
-          const raw = (snap.val() as Record<string, { label: string; createdAt: number }>) ?? {};
+          const raw =
+            (snap.val() as Record<
+              string,
+              { label: string; email?: string; authMethod?: 'anonymous' | 'google'; createdAt: number }
+            >) ?? {};
           pending = Object.entries(raw)
-            .map(([uid, v]) => ({ uid, label: v.label, createdAt: v.createdAt }))
+            .map(([uid, v]) => ({
+              uid,
+              label: v.label,
+              email: v.email,
+              authMethod: v.authMethod,
+              createdAt: v.createdAt
+            }))
             .sort((a, b) => b.createdAt - a.createdAt);
           params.onUpdate(pending, approved);
         })
@@ -314,11 +386,22 @@ export function subscribeDevicesFlow(params: {
       unsubs.push(
         onValue(ref(db, `${params.roomPath}/kidUids`), (snap) => {
           const raw =
-            (snap.val() as Record<string, { kidId: string; label?: string; approvedAt?: number }>) ?? {};
+            (snap.val() as Record<
+              string,
+              {
+                kidId: string;
+                label?: string;
+                email?: string;
+                authMethod?: KidAuthMethod;
+                approvedAt?: number;
+              }
+            >) ?? {};
           approved = Object.entries(raw).map(([uid, v]) => ({
             uid,
             kidId: v.kidId,
             label: v.label,
+            email: v.email,
+            authMethod: v.authMethod,
             approvedAt: v.approvedAt
           }));
           params.onUpdate(pending, approved);
@@ -332,5 +415,32 @@ export function subscribeDevicesFlow(params: {
   return () => {
     cancelled = true;
     for (const u of unsubs) u();
+  };
+}
+
+export function subscribeKidAccessFlow(params: {
+  roomPath: string;
+  ensureParentSignedIn: () => Promise<{ uid: string; email: string | null; db: Database }>;
+  onUpdate: (access: Record<string, KidAccessConfig>) => void;
+}): () => void {
+  let unsub: Unsubscribe | null = null;
+  let cancelled = false;
+
+  void (async () => {
+    try {
+      const { db } = await params.ensureParentSignedIn();
+      if (cancelled) return;
+      unsub = onValue(ref(db, `${params.roomPath}/kidAccess`), (snap) => {
+        const raw = (snap.val() as Record<string, KidAccessConfig>) ?? {};
+        params.onUpdate(raw);
+      });
+    } catch {
+      // Not signed in as parent
+    }
+  })();
+
+  return () => {
+    cancelled = true;
+    if (unsub) unsub();
   };
 }

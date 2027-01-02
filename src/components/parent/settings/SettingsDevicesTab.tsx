@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { Copy, Smartphone, Users } from 'lucide-react';
+import { Copy, KeyRound, Smartphone, Users } from 'lucide-react';
 import type { DiagnosticsInfo, RoomDataAdapter } from '../../../services/dataAdapter';
 import type {
   ApprovedKidDevice,
+  KidAccessConfig,
   ParentAccessState,
   PendingDevice,
   RoomData
 } from '../../../types/dadbucks';
 import { useToast } from '../../../context/ToastContext';
+import { isValidKioskPin } from '../../../utils/pin';
 import { QrCodeBox } from '../../shared/QrCodeBox';
 
 interface SettingsDevicesTabProps {
@@ -18,6 +20,7 @@ interface SettingsDevicesTabProps {
   parentAccess: ParentAccessState;
   pendingDevices: PendingDevice[];
   approvedDevices: ApprovedKidDevice[];
+  kidAccess?: Record<string, KidAccessConfig>;
 }
 
 export function SettingsDevicesTab({
@@ -27,10 +30,13 @@ export function SettingsDevicesTab({
   diag,
   parentAccess,
   pendingDevices,
-  approvedDevices
+  approvedDevices,
+  kidAccess = {}
 }: SettingsDevicesTabProps) {
   const { showToast } = useToast();
   const [selectedKidForDevice, setSelectedKidForDevice] = useState<Record<string, string>>({});
+  const [emailDrafts, setEmailDrafts] = useState<Record<string, string>>({});
+  const [pinDrafts, setPinDrafts] = useState<Record<string, string>>({});
 
   const copyInvite = async () => {
     const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}`;
@@ -182,7 +188,154 @@ export function SettingsDevicesTab({
 
       <hr className="divider" />
       <div className="font-bold text-sm mb-2">
-        <Smartphone size={14} style={{ verticalAlign: 'text-bottom' }} /> Kid Devices
+        <KeyRound size={14} style={{ verticalAlign: 'text-bottom' }} /> Persistent Kid Login (Google &amp; 4-Digit PIN)
+      </div>
+      {diag.mode === 'demo' ? (
+        <div className="card-subtle text-xs text-muted">
+          Kid Google accounts and 4-digit PINs are available in live Firebase rooms.
+        </div>
+      ) : (
+        <div className="card-subtle">
+          <div className="text-xs text-muted mb-2">
+            Link a child&apos;s <strong>Google email</strong> so they stay logged in across phones
+            and tablets automatically, or set a <strong>4-digit PIN</strong> for kids without a
+            Google account so they can sign in on their phone without waiting for an invite link.
+          </div>
+          {data.kidOrder.map((kidId) => {
+            const kid = data.kids[kidId];
+            if (!kid) return null;
+            const cfg = kidAccess[kidId] ?? {};
+            const emailVal = emailDrafts[kidId] ?? cfg.googleEmail ?? '';
+            const pinVal = pinDrafts[kidId] ?? '';
+            return (
+              <div
+                key={kidId}
+                className="list-row"
+                style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="row-title text-sm flex items-center gap-2">
+                    <span>{kid.avatar}</span>
+                    <span>{kid.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {cfg.googleEmail && <span className="pill pill-emerald">Google linked</span>}
+                    {cfg.pinHash && <span className="pill pill-gold">PIN set</span>}
+                    {!cfg.googleEmail && !cfg.pinHash && (
+                      <span className="pill pill-muted">Device pairing only</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="email"
+                    placeholder="Kid's Google email (optional)"
+                    value={emailVal}
+                    onChange={(e) =>
+                      setEmailDrafts((prev) => ({ ...prev, [kidId]: e.target.value }))
+                    }
+                    style={{ flex: 1, minWidth: 180 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      if (!adapter.setKidAccessConfig) return;
+                      try {
+                        await adapter.setKidAccessConfig(kidId, {
+                          googleEmail: emailVal.trim() || null
+                        });
+                        setEmailDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[kidId];
+                          return next;
+                        });
+                        showToast(
+                          emailVal.trim()
+                            ? `Linked Google email for ${kid.name}!`
+                            : `Cleared Google email for ${kid.name}.`
+                        );
+                      } catch (err) {
+                        showToast(
+                          err instanceof Error ? err.message : 'Failed to save Google email',
+                          'error'
+                        );
+                      }
+                    }}
+                  >
+                    Save Email
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder={cfg.pinHash ? 'New 4-digit PIN' : 'Set 4-digit PIN'}
+                    value={pinVal}
+                    onChange={(e) =>
+                      setPinDrafts((prev) => ({
+                        ...prev,
+                        [kidId]: e.target.value.replace(/\D/g, '').slice(0, 4)
+                      }))
+                    }
+                    style={{ width: 150 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={async () => {
+                      if (!adapter.setKidAccessConfig) return;
+                      if (!isValidKioskPin(pinVal)) {
+                        showToast('Enter exactly 4 digits for the kid PIN.', 'error');
+                        return;
+                      }
+                      try {
+                        await adapter.setKidAccessConfig(kidId, { pin: pinVal });
+                        setPinDrafts((prev) => ({ ...prev, [kidId]: '' }));
+                        showToast(`4-digit PIN saved for ${kid.name}!`);
+                      } catch (err) {
+                        showToast(
+                          err instanceof Error ? err.message : 'Failed to save PIN',
+                          'error'
+                        );
+                      }
+                    }}
+                  >
+                    {cfg.pinHash ? 'Update PIN' : 'Set PIN'}
+                  </button>
+                  {cfg.pinHash && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        if (!adapter.setKidAccessConfig) return;
+                        try {
+                          await adapter.setKidAccessConfig(kidId, { pin: null });
+                          showToast(`Cleared PIN for ${kid.name}.`);
+                        } catch (err) {
+                          showToast(
+                            err instanceof Error ? err.message : 'Failed to clear PIN',
+                            'error'
+                          );
+                        }
+                      }}
+                    >
+                      Clear PIN
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <hr className="divider" />
+      <div className="font-bold text-sm mb-2">
+        <Smartphone size={14} style={{ verticalAlign: 'text-bottom' }} /> Kid Devices &amp; Active Logins
       </div>
       {diag.mode === 'demo' ? (
         <div className="card-subtle text-xs text-muted">
@@ -205,8 +358,14 @@ export function SettingsDevicesTab({
                     return (
                       <div key={dev.uid} className="list-row" style={{ flexWrap: 'wrap', gap: 6 }}>
                         <div>
-                          <div className="row-title text-sm">{dev.label}</div>
+                          <div className="row-title text-sm flex items-center gap-2 flex-wrap">
+                            <span>{dev.label}</span>
+                            {dev.authMethod === 'google' && (
+                              <span className="pill pill-emerald">Google</span>
+                            )}
+                          </div>
                           <div className="row-meta">
+                            {dev.email ? `${dev.email} · ` : ''}
                             Requested {new Date(dev.createdAt).toLocaleString()}
                           </div>
                         </div>
@@ -232,7 +391,10 @@ export function SettingsDevicesTab({
                             onClick={async () => {
                               if (!kidChoice || !adapter.approvePendingDevice) return;
                               try {
-                                await adapter.approvePendingDevice(dev.uid, kidChoice, dev.label);
+                                await adapter.approvePendingDevice(dev.uid, kidChoice, dev.label, {
+                                  email: dev.email,
+                                  authMethod: dev.authMethod
+                                });
                                 showToast(`Approved ${dev.label}!`);
                               } catch (err) {
                                 showToast(
@@ -274,14 +436,23 @@ export function SettingsDevicesTab({
                   {approvedDevices.map((dev) => (
                     <div key={dev.uid} className="list-row">
                       <div>
-                        <div className="row-title text-sm">
-                          {dev.label || 'Kid device'} → {data.kids[dev.kidId]?.name ?? dev.kidId}
+                        <div className="row-title text-sm flex items-center gap-2 flex-wrap">
+                          <span>
+                            {dev.label || 'Kid device'} → {data.kids[dev.kidId]?.name ?? dev.kidId}
+                          </span>
+                          {dev.authMethod === 'google' && (
+                            <span className="pill pill-emerald">Google</span>
+                          )}
+                          {dev.authMethod === 'pin' && (
+                            <span className="pill pill-gold">PIN</span>
+                          )}
                         </div>
-                        {dev.approvedAt && (
-                          <div className="row-meta">
-                            Approved {new Date(dev.approvedAt).toLocaleDateString()}
-                          </div>
-                        )}
+                        <div className="row-meta">
+                          {dev.email ? `${dev.email} · ` : ''}
+                          {dev.approvedAt
+                            ? `Approved ${new Date(dev.approvedAt).toLocaleDateString()}`
+                            : 'Active'}
+                        </div>
                       </div>
                       <button
                         type="button"
